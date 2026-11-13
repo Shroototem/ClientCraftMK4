@@ -46,8 +46,7 @@ public final class WorkMap {
     }
 
     private static int capacityOf(RecipeGraph graph) {
-        GraphFlatData f = graph.flat();
-        return f != null ? Math.max(16, f.n()) : 16;
+        return Math.max(16, graph.flat().n());
     }
 
     public int capacity() {
@@ -56,8 +55,7 @@ public final class WorkMap {
 
     /** Resets all state (counts, present list, undo log) and refills from an inventory snapshot. */
     public void resetTo(Map<Item, Integer> inventory, RecipeGraph graph) {
-        GraphFlatData f = graph.flat();
-        if (f != null) ensureCapacity(f.n());
+        ensureCapacity(graph.flat().n());
         for (int i = 0; i < presentSize; i++) {
             count[present[i]] = 0;
             inPresent[present[i]] = false;
@@ -90,25 +88,23 @@ public final class WorkMap {
 
     private void fillFrom(Map<Item, Integer> inventory, RecipeGraph graph) {
         GraphFlatData f = graph.flat();
-        if (f != null) {
-            // Single idMap.get per entry, counts written directly, then one int[] sort for the
-            // deterministic present order. No ArrayList, no Comparator lambda hashing per comparison
-            // (the old comparingInt+getOrDefault hashed O(n log n) times per reset).
-            int touched = 0;
-            int[] ids = new int[inventory.size()];
-            for (Map.Entry<Item, Integer> e : inventory.entrySet()) {
-                Integer id = f.idMap().get(e.getKey());
-                if (id == null || id < 0 || id >= count.length) continue;
-                count[id] = e.getValue();
-                ids[touched++] = id;
-            }
-            Arrays.sort(ids, 0, touched);
-            for (int k = 0; k < touched; k++) {
-                int id = ids[k];
-                if (count[id] > 0 && !inPresent[id]) {
-                    inPresent[id] = true;
-                    present[presentSize++] = id;
-                }
+        // Single idMap.get per entry, counts written directly, then one int[] sort for the
+        // deterministic present order. No ArrayList, no Comparator lambda hashing per comparison
+        // (the old comparingInt+getOrDefault hashed O(n log n) times per reset).
+        int touched = 0;
+        int[] ids = new int[inventory.size()];
+        for (Map.Entry<Item, Integer> e : inventory.entrySet()) {
+            Integer id = f.idMap().get(e.getKey());
+            if (id == null || id < 0 || id >= count.length) continue;
+            count[id] = e.getValue();
+            ids[touched++] = id;
+        }
+        Arrays.sort(ids, 0, touched);
+        for (int k = 0; k < touched; k++) {
+            int id = ids[k];
+            if (count[id] > 0 && !inPresent[id]) {
+                inPresent[id] = true;
+                present[presentSize++] = id;
             }
         }
         basePresentSize = presentSize;

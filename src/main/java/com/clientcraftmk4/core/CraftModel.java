@@ -5,10 +5,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
 import net.minecraft.client.gui.screens.recipebook.SearchRecipeBookCategory;
 import net.minecraft.client.ClientRecipeBook;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.List;
+
+import static com.clientcraftmk4.core.Constants.LOG;
 
 /**
  * The persistent recipe-set model: recipe index + tag index + recipe graph
@@ -19,7 +19,6 @@ import java.util.List;
  * version and lets in-flight resolves detect staleness (plan §9.3).
  */
 public final class CraftModel {
-    private static final Logger LOG = LoggerFactory.getLogger(Constants.MOD_ID);
     private static final Object LOCK = new Object();
     /** Guards only the lazy graph build: building under LOCK blocked index readers for ~30ms. */
     private static final Object GRAPH_LOCK = new Object();
@@ -120,13 +119,11 @@ public final class CraftModel {
         }
     }
 
+    /** {@link #markDirty} plus dropping the cached model (world leave / config change). */
     public static void reset() {
         synchronized (LOCK) {
             cached = null;
-            dirty = true;
-            generation++;
-            lastRecipeCount = -1;
-            RecipeDisplays.clearSlotsCache();
+            markDirty();
         }
     }
 }

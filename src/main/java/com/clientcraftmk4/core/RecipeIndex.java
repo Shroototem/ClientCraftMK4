@@ -21,7 +21,6 @@ public final class RecipeIndex {
     private final TagIndex tagIndex;
     private final Map<Item, String> lowerCaseNames = new HashMap<>();
     private final Map<RecipeDisplayId, String> entryDisplayNames = new HashMap<>();
-    private final int totalEntries;
     /**
      * Items some ingredient slot of the entry strictly requires (see {@link #requiredItems}).
      * Static per entry (slot structure never changes within a model); shared across threads,
@@ -51,10 +50,9 @@ public final class RecipeIndex {
     private final Map<RecipeDisplayId, List<TagKey<Item>>> entryTags;
 
     private RecipeIndex(Map<Item, List<RecipeDisplayEntry>> byOutput, TagIndex tagIndex,
-                        int totalEntries, Map<RecipeDisplayId, List<TagKey<Item>>> entryTags) {
+                        Map<RecipeDisplayId, List<TagKey<Item>>> entryTags) {
         this.byOutput = byOutput;
         this.tagIndex = tagIndex;
-        this.totalEntries = totalEntries;
         this.entryTags = entryTags;
     }
 
@@ -76,12 +74,7 @@ public final class RecipeIndex {
         return byOutput.isEmpty();
     }
 
-    /** Total number of recipe entries (used to detect recipe-set changes cheaply). */
-    public int totalCount() {
-        return totalEntries;
-    }
-
-    public String getLowerCaseName(Item item) {
+    private String getLowerCaseName(Item item) {
         return lowerCaseNames.computeIfAbsent(item,
                 i -> new ItemStack(i).getHoverName().getString().toLowerCase(Locale.ROOT));
     }
@@ -265,16 +258,12 @@ public final class RecipeIndex {
     public static RecipeIndex build(List<RecipeCollection> allCrafting, TagIndex tagIndex) {
         Map<Item, List<RecipeDisplayEntry>> index = new LinkedHashMap<>(1024);
         Map<RecipeDisplayId, List<TagKey<Item>>> entryTags = new HashMap<>();
-        int total = 0;
         for (RecipeCollection coll : allCrafting) {
             for (RecipeDisplayEntry entry : coll.getRecipes()) {
                 // Most outputs have a single recipe; size 2 covers the common multi-recipe
                 // outputs (planks, sticks) without the default-10 waste per key.
                 Item out = RecipeDisplays.getOutputItem(entry.display(), tagIndex);
-                if (out != null) {
-                    index.computeIfAbsent(out, k -> new ArrayList<>(2)).add(entry);
-                    total++;
-                }
+                if (out != null) index.computeIfAbsent(out, k -> new ArrayList<>(2)).add(entry);
                 List<SlotDisplay> slots = RecipeDisplays.getSlots(entry);
                 if (slots == null) continue;
                 for (SlotDisplay slot : slots) tagIndex.collectTags(slot);
@@ -287,7 +276,7 @@ public final class RecipeIndex {
             }
         }
         for (Item item : index.keySet()) tagIndex.tagsOf(item);
-        return new RecipeIndex(index, tagIndex, total, entryTags);
+        return new RecipeIndex(index, tagIndex, entryTags);
     }
 
     /** Tags referenced by one slot tree (deduped), mirroring {@link TagIndex#collectTags}. */

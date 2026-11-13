@@ -14,6 +14,8 @@ import com.clientcraftmk4.core.resolver.ResolveContext;
 import com.clientcraftmk4.mixin.accessor.RecipeCollectionAccessor;
 import com.clientcraftmk4.pipeline.ResolvePipeline;
 import com.clientcraftmk4.pipeline.ResolveResult;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.recipebook.OverlayRecipeComponent;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.TagKey;
@@ -25,6 +27,7 @@ import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 import net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay;
 import net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
+import net.minecraft.world.item.crafting.display.SlotDisplayContext;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -110,6 +113,20 @@ public final class OverlayBuilder {
         activeGrid = grid;
         refreshActiveGridCraftability();
         return buildFakeCollection(grid, originalEntry);
+    }
+
+    /** Re-initialises {@code overlay} with {@code ingredients} at the overlay position stored in {@link VariantState}. */
+    public static void initOverlay(OverlayRecipeComponent overlay, RecipeCollection ingredients) {
+        overlay.init(ingredients, SlotDisplayContext.fromLevel(Minecraft.getInstance().level), false,
+                VariantState.getOverlayButtonX(), VariantState.getOverlayButtonY(),
+                VariantState.getOverlayCenterX(), VariantState.getOverlayCenterY(),
+                VariantState.getOverlayButtonWidth());
+    }
+
+    /** Rebuilds {@code overlay} around {@code entry}'s ingredient grid; no-op when no grid can be built. */
+    public static void showVariant(OverlayRecipeComponent overlay, RecipeDisplayEntry entry) {
+        RecipeCollection ingredients = buildIngredientCollection(entry);
+        if (ingredients != null) initOverlay(overlay, ingredients);
     }
 
     /**
@@ -248,10 +265,10 @@ public final class OverlayBuilder {
             this.model = model;
             this.gridSize = gridSize;
             this.graph = model.graph();
-            this.flat = graph != null ? graph.flat() : null;
+            this.flat = graph.flat();
             this.resolveCtx = ResolveContext.of(model, gridSize);
             this.rootOutput = rootOutput;
-            this.work = new WorkMap(flat != null ? Math.max(16, flat.n()) : 16);
+            this.work = new WorkMap(Math.max(16, flat.n()));
         }
     }
 
@@ -266,18 +283,7 @@ public final class OverlayBuilder {
             if (invMatches != null && !invMatches.isEmpty()) {
                 // Show the member the craft would actually draw first: the most
                 // abundant pool member (issue #8), not an arbitrary set-order pick.
-                Item best = null;
-                int bestCount = 0, bestId = Integer.MAX_VALUE;
-                for (Item item : invMatches) {
-                    int count = snap.inventory().getOrDefault(item, 0);
-                    if (count <= 0) continue;
-                    int id = BuiltInRegistries.ITEM.getId(item);
-                    if (count > bestCount || (count == bestCount && id < bestId)) {
-                        best = item;
-                        bestCount = count;
-                        bestId = id;
-                    }
-                }
+                Item best = RecipeDisplays.mostAbundantItem(invMatches, snap.inventory());
                 if (best != null) return new ItemStack(best);
             }
             List<Item> craftable = tags.craftableMembers(tag);
@@ -403,7 +409,7 @@ public final class OverlayBuilder {
      */
     private static boolean tryConsumeSubCraft(Item item, Map<Item, Integer> available, SubCraftCtx ctx) {
         List<RecipeDisplayEntry> subs = ctx.model.recipeIndex().get(item);
-        if (subs == null || ctx.graph == null || ctx.flat == null) return false;
+        if (subs == null) return false;
         for (RecipeDisplayEntry sub : subs) {
             if (!RecipeDisplays.fitsInGrid(sub.display(), ctx.gridSize)) continue;
             // Mirror of the resolver's trySubCraft guard, applied to the candidate itself:

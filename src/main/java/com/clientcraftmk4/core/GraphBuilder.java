@@ -207,8 +207,7 @@ public final class GraphBuilder {
 
         GraphFlatData flat = buildFlatData(topologicalOrder, resolved, allRecipesMap, reverseDependencyTargets,
                 tagIndex, dependents, index);
-        return new RecipeGraph(resolved, allRecipesMap, dependents, topologicalOrder, reverseDependencyTargets, flat,
-                zeroIngredientRecipes);
+        return new RecipeGraph(allRecipesMap, dependents, flat, zeroIngredientRecipes);
     }
 
     private static GraphFlatData buildFlatData(
@@ -363,8 +362,8 @@ public final class GraphBuilder {
                 dispIdToRecIdx,
                 recCycleSuspect, recSharingSuspect, recCrossEdgeShared, recReverseTargets,
                 recEdgeStart, recEdgeEnd,
-                totalEdges, edgeCnt, edgeOptStart, edgeOptEnd,
-                totalOpts, optItemId, optItemObj,
+                edgeCnt, edgeOptStart, edgeOptEnd,
+                optItemId, optItemObj,
                 buildDependentItems(dependents, idMap, n),
                 buildTagRecIdx(index, dispIdToRecIdx)
         );
@@ -567,7 +566,7 @@ public final class GraphBuilder {
             }
         }
 
-        return new CraftedItem(outputItem, outputCount, edges, entry, entry.id(), gridSize, maxDepth + 1);
+        return new CraftedItem(outputItem, outputCount, edges, entry.id(), gridSize, maxDepth + 1);
     }
 
     /** getOrDefault with an eager new BaseResource allocated on every hit — use a plain get. */
@@ -661,7 +660,7 @@ public final class GraphBuilder {
         return sorted;
     }
 
-    public static void collectItems(SlotDisplay slot, Set<Item> items, TagIndex tagIndex) {
+    private static void collectItems(SlotDisplay slot, Set<Item> items, TagIndex tagIndex) {
         if (slot instanceof SlotDisplay.ItemSlotDisplay d) {
             items.add(d.item().value());
         } else if (slot instanceof SlotDisplay.ItemStackSlotDisplay d) {

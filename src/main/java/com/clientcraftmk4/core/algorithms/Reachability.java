@@ -26,7 +26,6 @@ public final class Reachability {
     private Reachability() {}
 
     public static Set<Item> compute(RecipeGraph graph, Map<Item, Integer> inventory, int gridSize) {
-        if (graph == null) return new HashSet<>(inventory.keySet());
         Set<Item> reachable = new HashSet<>((int) (inventory.size() / 0.75f) + 16);
         reachable.addAll(inventory.keySet());
         // Worklist over dependents: only parents of newly-reachable items are rechecked.

@@ -8,7 +8,6 @@ import com.clientcraftmk4.mixin.accessor.RecipeBookComponentAccessor;
 import com.clientcraftmk4.pipeline.ResolvePipeline;
 import com.clientcraftmk4.pipeline.ResolveResult;
 import com.clientcraftmk4.ui.ClientCraftTab;
-import com.clientcraftmk4.ui.ResultButtonRenderer;
 import com.clientcraftmk4.ui.ScrollController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -139,8 +138,8 @@ public class RecipeBookComponentMixin {
 
         ClientCraftTab.lastTabWasClientCraft = true;
 
-        int bookLeft = (width - 147) / 2 - xOffset;
-        int bookTop = (height - 166) / 2;
+        int bookLeft = (width - ScrollController.BOOK_WIDTH) / 2 - xOffset;
+        int bookTop = (height - ScrollController.BOOK_HEIGHT) / 2;
         ScrollController.setActivePage(recipeBookPage, bookLeft, bookTop);
 
         // Register callback so the background thread can refresh the UI when done
@@ -210,13 +209,13 @@ public class RecipeBookComponentMixin {
             filtered.removeIf(coll -> {
                 if (coll.hasCraftable()) return false;
                 for (RecipeDisplayEntry entry : coll.getRecipes()) {
-                    if (ResultButtonRenderer.isContainerCraftable(rr, entry.id())) return false;
+                    if (rr.isContainerCraftable(entry.id())) return false;
                 }
                 return true;
             });
         }
 
-        filtered.sort(Comparator.comparingInt(coll -> ResultButtonRenderer.getCollectionRank(rr, coll)));
+        filtered.sort(Comparator.comparingInt(rr::rank));
         return filtered;
     }
 }

@@ -2,25 +2,18 @@ package com.clientcraftmk4.core.resolver;
 
 import com.clientcraftmk4.core.Constants;
 import com.clientcraftmk4.core.CraftModel;
-import com.clientcraftmk4.core.RecipeGraph.GraphFlatData;
-import com.clientcraftmk4.core.InventoryProvider;
 import com.clientcraftmk4.core.RecipeDisplays;
 import com.clientcraftmk4.core.RecipeGraph;
 import com.clientcraftmk4.core.RecipeIndex;
 import com.clientcraftmk4.core.TagIndex;
 import com.clientcraftmk4.core.WorkMap;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
 
-import java.util.BitSet;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -41,19 +34,9 @@ import java.util.Set;
  * chest (any {@code #planks}) can no longer consume the specific planks a
  * sibling slot like a birch boat needs.
  */
-public final class ResolveContext {
-    private final RecipeIndex index;
-    private final TagIndex tags;
-    private final RecipeGraph graph;
-    private final int gridSize;
-    private final long modelGeneration;
-
+public final class ResolveContext extends ResolverBase {
     private ResolveContext(RecipeIndex index, TagIndex tags, RecipeGraph graph, int gridSize, long modelGeneration) {
-        this.index = index;
-        this.tags = tags;
-        this.graph = graph;
-        this.gridSize = gridSize;
-        this.modelGeneration = modelGeneration;
+        super(index, tags, graph, gridSize, modelGeneration);
     }
 
     public static ResolveContext of(CraftModel model, int gridSize) {
@@ -63,52 +46,6 @@ public final class ResolveContext {
     /** Test-friendly factory over explicit components (no Minecraft required). */
     public static ResolveContext of(RecipeIndex index, TagIndex tags, RecipeGraph graph, int gridSize) {
         return new ResolveContext(index, tags, graph, gridSize, -1);
-    }
-
-    /** Model generation this context was built from (stale-cache detection). */
-    public long modelGeneration() {
-        return modelGeneration;
-    }
-
-    /** Grid size this context was built for (stale-cache detection). */
-    public int gridSize() {
-        return gridSize;
-    }
-
-    /**
-     * Memoised recipe outputs. The live inventory map is immutable once published (the
-     * provider builds fresh maps per read and never mutates them), so map *identity* is an
-     * exact change detector: same object ⟹ same content ⟹ cached outputs valid. A changed
-     * live map clears the cache, reproducing uncached behavior exactly.
-     */
-    private Map<Item, Integer> outBasis = null;
-    private final Map<RecipeDisplayId, ResolvedOutput> outCache = new HashMap<>();
-
-    private record ResolvedOutput(Item item, int count) {}
-
-    /** Recipe output item under the live inventory (null = unresolvable), memoised. */
-    public Item outItem(RecipeDisplayEntry entry) {
-        return outFor(entry).item();
-    }
-
-    /** Recipe output count under the live inventory (0 = unresolvable), memoised. */
-    public int outCount(RecipeDisplayEntry entry) {
-        return outFor(entry).count();
-    }
-
-    private ResolvedOutput outFor(RecipeDisplayEntry entry) {
-        Map<Item, Integer> live = InventoryProvider.latest().inventory();
-        if (live != outBasis) {
-            outCache.clear();
-            outBasis = live;
-        }
-        ResolvedOutput o = outCache.get(entry.id());
-        if (o == null) {
-            ItemStack s = RecipeDisplays.resolveSlot(entry.display().result(), live, tags, false);
-            o = s.isEmpty() ? new ResolvedOutput(null, 0) : new ResolvedOutput(s.getItem(), s.getCount());
-            outCache.put(entry.id(), o);
-        }
-        return o;
     }
 
     public boolean resolve(RecipeDisplayEntry entry, WorkMap work, List<RecipeDisplayId> stepsOut,
@@ -195,29 +132,7 @@ public final class ResolveContext {
 
         if (slot instanceof SlotDisplay.TagSlotDisplay d) {
             TagKey<Item> tag = RecipeDisplays.getSlotTag(d);
-            // Scan the working map directly for items matching this tag (the global tag
-            // indices miss sub-crafted leftovers). Membership is a BitSet read — the old
-            // registry holder.is(tag) walk per present item was the hottest registry
-            // call in modpacks. Issue #8: draw from the most abundant member first so
-            // pool consumers leave scarce types (the ones a specific recipe may still
-            // need) untouched; ties go to the lower registry id, so the scan order of
-            // the working map does not matter.
-            GraphFlatData f = graph.flat();
-            BitSet bits = tags.flatTagBits(tag);
-            int best = -1, bestCount = 0;
-            for (int i = 0; i < work.presentSize(); i++) {
-                int pid = work.presentIdAt(i);
-                int count = work.get(pid);
-                if (count <= 0 || count < bestCount) continue;
-                Item it = f.idToItem()[pid];
-                if (it.equals(alreadyTried)) continue;
-                if (count == bestCount && BuiltInRegistries.ITEM.getId(it) >= BuiltInRegistries.ITEM.getId(f.idToItem()[best])) continue;
-                boolean matches = bits != null ? bits.get(pid) : it.builtInRegistryHolder().is(tag);
-                if (matches) {
-                    best = pid;
-                    bestCount = count;
-                }
-            }
+            int best = mostAbundantInWork(work, tag, alreadyTried);
             if (best >= 0) {
                 work.consume(best, 1);
                 return true;

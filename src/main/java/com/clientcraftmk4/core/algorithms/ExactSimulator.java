@@ -47,14 +47,9 @@ public final class ExactSimulator {
      *       by an actual attempt — never trusted blindly, so an over-estimating hint only costs
      *       one attempt and can never corrupt the result.</li>
      * </ol>
+     *
+     * <p>{@code splitDeficits} is passed to {@link QtyResolveContext#setSplitDeficits}.
      */
-    public static int simulateCraftCount(CraftModel model, int gridSize,
-                                         RecipeDisplayEntry entry, Map<Item, Integer> inventory,
-                                         int maxCrafts, int loHint) {
-        return simulateCraftCount(model, gridSize, entry, inventory, maxCrafts, loHint, false);
-    }
-
-    /** The search above, with {@code splitDeficits} passed to {@link QtyResolveContext#setSplitDeficits}. */
     public static int simulateCraftCount(CraftModel model, int gridSize,
                                          RecipeDisplayEntry entry, Map<Item, Integer> inventory,
                                          int maxCrafts, int loHint, boolean splitDeficits) {
@@ -84,7 +79,7 @@ public final class ExactSimulator {
     public static int simulateCraftCount(CraftModel model, int gridSize,
                                          RecipeDisplayEntry entry, Map<Item, Integer> inventory,
                                          int maxCrafts) {
-        return simulateCraftCount(model, gridSize, entry, inventory, maxCrafts, 0);
+        return simulateCraftCount(model, gridSize, entry, inventory, maxCrafts, 0, false);
     }
 
     /** Single resolve() attempt against a fresh copy of the given inventory. */
@@ -141,7 +136,7 @@ public final class ExactSimulator {
      */
     private static WorkMap prepared(RecipeGraph graph, Map<Item, Integer> inventory) {
         WorkMap w = SCRATCH.get();
-        int needed = graph.flat() != null ? Math.max(16, graph.flat().n()) : 16;
+        int needed = Math.max(16, graph.flat().n());
         if (w == null || w.capacity() < needed) {
             w = new WorkMap(needed);
             SCRATCH.set(w);

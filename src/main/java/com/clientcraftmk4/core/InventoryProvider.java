@@ -99,11 +99,6 @@ public final class InventoryProvider {
         return snap;
     }
 
-    /** MK4's {@code pollInventory} — forces a fresh snapshot read so generation changes surface. */
-    public static void poll() {
-        current();
-    }
-
     public static void reset() {
         latest = InventorySnapshot.EMPTY;
     }

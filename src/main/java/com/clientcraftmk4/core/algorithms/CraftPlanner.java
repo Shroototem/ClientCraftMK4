@@ -19,8 +19,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,6 +28,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import static com.clientcraftmk4.core.Constants.LOG;
 
 /**
  * Builds {@link AutoCrafter.CraftPlan}s on click (plan §7). Ported from MK4's
@@ -41,8 +41,6 @@ import java.util.Set;
  * {@code (recipeId, mode, inventoryGeneration, modelGeneration, gridSize)}.
  */
 public final class CraftPlanner {
-    private static final Logger LOG = LoggerFactory.getLogger(com.clientcraftmk4.core.Constants.MOD_ID);
-
     /**
      * Cache key with a precomputed hash: the record version rehashed 5 fields (including
      * a RecipeDisplayId) on every lookup. Lookups happen per craft click; the fields are

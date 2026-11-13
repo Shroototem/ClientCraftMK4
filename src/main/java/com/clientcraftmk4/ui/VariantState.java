@@ -1,10 +1,8 @@
 package com.clientcraftmk4.ui;
 
-import net.minecraft.client.gui.screens.recipebook.OverlayRecipeComponent;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 
-import java.lang.ref.WeakReference;
 import java.util.List;
 
 /**
@@ -12,7 +10,6 @@ import java.util.List;
  * Render-thread confined; extracted from MK4's RecipeResolver statics.
  */
 public final class VariantState {
-    private static WeakReference<OverlayRecipeComponent> activeOverlayRef = new WeakReference<>(null);
     private static List<RecipeDisplayEntry> activeVariants = List.of();
     private static int activeVariantIndex = 0;
     private static RecipeCollection activeCollection = null;
@@ -20,16 +17,7 @@ public final class VariantState {
 
     private VariantState() {}
 
-    public static void setActiveOverlay(OverlayRecipeComponent overlay) {
-        activeOverlayRef = new WeakReference<>(overlay);
-    }
-
-    public static OverlayRecipeComponent getActiveOverlay() {
-        return activeOverlayRef.get();
-    }
-
     public static void clear() {
-        activeOverlayRef = new WeakReference<>(null);
         activeVariants = List.of();
         activeVariantIndex = 0;
         activeCollection = null;

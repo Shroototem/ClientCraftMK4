@@ -14,32 +14,17 @@ import java.util.*;
  * {@link GraphFlatData} exclusively.
  */
 public record RecipeGraph(
-        Map<Item, RecipeNode> primaryNodes,
         Map<Item, List<CraftedItem>> allRecipes,
         Map<Item, Set<Item>> dependents,
-        List<Item> topologicalOrder,
-        Map<Item, Set<Item>> reverseDependencyTargets,
         GraphFlatData flat,
         List<CraftedItem> zeroIngredientRecipes
 ) {
-    public RecipeNode node(Item item) {
-        return primaryNodes.get(item);
-    }
-
     public List<CraftedItem> recipesOf(Item item) {
         return allRecipes.getOrDefault(item, List.of());
     }
 
     public Set<Item> dependentsOf(Item item) {
         return dependents.getOrDefault(item, Set.of());
-    }
-
-    public List<Item> topoOrder() {
-        return topologicalOrder;
-    }
-
-    public Set<Item> reverseTargets(Item item) {
-        return reverseDependencyTargets.getOrDefault(item, Set.of());
     }
 
     public int id(Item item) {
@@ -70,9 +55,7 @@ public record RecipeGraph(
             boolean[] recCrossEdgeShared,
             Set<Item>[] recReverseTargets,
             int[] recEdgeStart, int[] recEdgeEnd,
-            int totalEdges,
             int[] edgeCnt, int[] edgeOptStart, int[] edgeOptEnd,
-            int totalOpts,
             int[] optItemId, Item[] optItemObj,
             // Incremental-resolve support (built once per model, read every resolve):
             // itemId -> parent output itemIds (dependents, as flat ids), and

@@ -25,10 +25,6 @@ public record InventorySnapshot(
         container = Collections.unmodifiableMap(container);
     }
 
-    public boolean isEmpty() {
-        return inventory.isEmpty() && container.isEmpty();
-    }
-
     /** inventory ∪ container (a fresh merged map). */
     public Map<Item, Integer> combined() {
         if (container.isEmpty()) return inventory;

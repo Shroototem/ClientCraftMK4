@@ -1,6 +1,6 @@
 package com.clientcraftmk4.mixin;
 
-import com.clientcraftmk4.ui.ResultButtonRenderer;
+import com.clientcraftmk4.pipeline.ResolvePipeline;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
 import net.minecraft.world.entity.player.StackedItemContents;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,7 +20,7 @@ public class RecipeCollectionMixin {
 
     @Inject(method = "selectRecipes", at = @At("HEAD"), cancellable = true)
     private void clientcraft$skipPopulate(StackedItemContents stackedContents, Predicate<?> displayablePredicate, CallbackInfo ci) {
-        if (ResultButtonRenderer.isAutoCraftCollection((RecipeCollection) (Object) this)) {
+        if (ResolvePipeline.current().isAutoCraft((RecipeCollection) (Object) this)) {
             ci.cancel();
         }
     }

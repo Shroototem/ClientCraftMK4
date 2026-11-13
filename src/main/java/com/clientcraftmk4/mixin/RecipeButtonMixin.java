@@ -1,6 +1,7 @@
 package com.clientcraftmk4.mixin;
 
-import com.clientcraftmk4.ui.ResultButtonRenderer;
+import com.clientcraftmk4.pipeline.ResolvePipeline;
+import com.clientcraftmk4.pipeline.ResolveResult;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -31,13 +32,13 @@ public abstract class RecipeButtonMixin {
     private void clientcraft$renderCraftCount(GuiGraphicsExtractor context, int mouseX, int mouseY, float deltaTicks, CallbackInfo ci) {
         // One pipeline snapshot per button per frame: previously 3 volatile reads plus
         // 3 getCurrentRecipe() evaluations; now 1 read and 1 evaluation.
-        com.clientcraftmk4.pipeline.ResolveResult snapshot = ResultButtonRenderer.snapshot();
-        if (!ResultButtonRenderer.isAutoCraftCollection(snapshot, getCollection())) return;
+        ResolveResult snapshot = ResolvePipeline.current();
+        if (!snapshot.isAutoCraft(getCollection())) return;
 
         RecipeButton self = (RecipeButton) (Object) this;
         RecipeDisplayId currentRecipe = getCurrentRecipe();
-        int count = ResultButtonRenderer.getCraftCount(snapshot, currentRecipe);
-        boolean container = ResultButtonRenderer.isContainerCraftable(snapshot, currentRecipe);
+        int count = snapshot.count(currentRecipe);
+        boolean container = snapshot.isContainerCraftable(currentRecipe);
         int x = self.getX(), y = self.getY(), w = self.getWidth(), h = self.getHeight();
 
         if (container) {

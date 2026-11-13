@@ -2,18 +2,16 @@ package com.clientcraftmk4.mixin;
 
 import com.clientcraftmk4.ui.OverlayBuilder;
 import com.clientcraftmk4.ui.RecipeBookPageCycleAccessor;
-import com.clientcraftmk4.ui.ResultButtonRenderer;
+import com.clientcraftmk4.pipeline.ResolvePipeline;
+import com.clientcraftmk4.pipeline.ResolveResult;
 import com.clientcraftmk4.ui.VariantState;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.recipebook.OverlayRecipeComponent;
 import net.minecraft.client.gui.screens.recipebook.RecipeBookPage;
 import net.minecraft.client.gui.screens.recipebook.RecipeButton;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.util.context.ContextMap;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
-import net.minecraft.world.item.crafting.display.SlotDisplayContext;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -86,13 +84,13 @@ public class RecipeBookPageMixin implements RecipeBookPageCycleAccessor {
 
             RecipeCollection collection = button.getCollection();
             // One pipeline snapshot per click (was a volatile read per entry below).
-            com.clientcraftmk4.pipeline.ResolveResult snapshot = ResultButtonRenderer.snapshot();
-            if (!ResultButtonRenderer.isAutoCraftCollection(snapshot, collection)) return;
+            ResolveResult snapshot = ResolvePipeline.current();
+            if (!snapshot.isAutoCraft(collection)) return;
 
             List<RecipeDisplayEntry> recipes = collection.getRecipes();
             List<RecipeDisplayEntry> variants = new ArrayList<>(recipes.size());
             for (RecipeDisplayEntry entry : recipes) {
-                if (collection.isCraftable(entry.id()) || ResultButtonRenderer.isContainerCraftable(snapshot, entry.id())) {
+                if (collection.isCraftable(entry.id()) || snapshot.isContainerCraftable(entry.id())) {
                     variants.add(entry);
                 }
             }
@@ -124,18 +122,7 @@ public class RecipeBookPageMixin implements RecipeBookPageCycleAccessor {
                     left + width / 2, top + 13 + height / 2,
                     button.getWidth());
 
-            ContextMap context = SlotDisplayContext.fromLevel(Minecraft.getInstance().level);
-            overlay.init(
-                    ingredientCollection,
-                    context,
-                    false,
-                    button.getX(),
-                    button.getY(),
-                    left + width / 2,
-                    top + 13 + height / 2,
-                    button.getWidth()
-            );
-            VariantState.setActiveOverlay(overlay);
+            OverlayBuilder.initOverlay(overlay, ingredientCollection);
 
             // This return skips vanilla's reset, so the caller would otherwise re-place the last left-click.
             lastClickedRecipe = null;

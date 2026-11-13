@@ -15,11 +15,6 @@ tasks.register("runActiveClient") {
     dependsOn ":${stonecutter.current.project}:runClient"
 }
 
-tasks.register("runActiveServer") {
-    group = "fabric"
-    dependsOn ":${stonecutter.current.project}:runServer"
-}
-
 tasks.register("genSourcesAll") {
     group = "stonecutter"
     description = "Runs genSources for all configured Minecraft versions."

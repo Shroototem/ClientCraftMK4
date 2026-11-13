@@ -18,12 +18,10 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.context.ContextMap;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
-import net.minecraft.world.item.crafting.display.SlotDisplayContext;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -173,11 +171,11 @@ public class OverlayRecipeComponentMixin {
             boolean handled = false;
             if (mouseX >= leftBtn && mouseX <= leftBtnRight) {
                 RecipeDisplayEntry entry = VariantState.cycleActiveVariant(-1);
-                if (entry != null) rebuildOverlay(entry);
+                if (entry != null) OverlayBuilder.showVariant((OverlayRecipeComponent) (Object) this, entry);
                 handled = true;
             } else if (mouseX >= rightBtnLeft && mouseX <= rightBtnRight) {
                 RecipeDisplayEntry entry = VariantState.cycleActiveVariant(1);
-                if (entry != null) rebuildOverlay(entry);
+                if (entry != null) OverlayBuilder.showVariant((OverlayRecipeComponent) (Object) this, entry);
                 handled = true;
             }
 
@@ -241,7 +239,7 @@ public class OverlayRecipeComponentMixin {
         ResolveResult rr = ResolvePipeline.current();
         List<RecipeDisplayEntry> variants = new ArrayList<>();
         for (RecipeDisplayEntry entry : recipes) {
-            if (rr.counts().getOrDefault(entry.id(), 0) > 0 || rr.containerCraftable().contains(entry.id())) {
+            if (rr.count(entry.id()) > 0 || rr.isContainerCraftable(entry.id())) {
                 variants.add(entry);
             }
         }
@@ -251,14 +249,14 @@ public class OverlayRecipeComponentMixin {
         RecipeCollectionAccessor acc = (RecipeCollectionAccessor) coll;
         for (RecipeDisplayEntry entry : variants) {
             acc.displayable().add(entry.id());
-            if (rr.counts().getOrDefault(entry.id(), 0) > 0 || rr.containerCraftable().contains(entry.id())) {
+            if (rr.count(entry.id()) > 0 || rr.isContainerCraftable(entry.id())) {
                 acc.craftable().add(entry.id());
             }
         }
 
         int initialIndex = 0;
         for (int i = 0; i < variants.size(); i++) {
-            if (rr.counts().getOrDefault(variants.get(i).id(), 0) > 0) {
+            if (rr.count(variants.get(i).id()) > 0) {
                 initialIndex = i;
                 break;
             }
@@ -269,27 +267,8 @@ public class OverlayRecipeComponentMixin {
         if (ingredientCollection == null) return;
 
         VariantState.setActiveVariants(variants, initialIndex, coll);
-        ContextMap context = SlotDisplayContext.fromLevel(Minecraft.getInstance().level);
-        ((OverlayRecipeComponent) (Object) this).init(ingredientCollection, context, false,
-                VariantState.getOverlayButtonX(),
-                VariantState.getOverlayButtonY(),
-                VariantState.getOverlayCenterX(),
-                VariantState.getOverlayCenterY(),
-                VariantState.getOverlayButtonWidth());
+        OverlayBuilder.initOverlay((OverlayRecipeComponent) (Object) this, ingredientCollection);
         this.lastRecipeClicked = null;
-    }
-
-    @Unique
-    private void rebuildOverlay(RecipeDisplayEntry entry) {
-        RecipeCollection ingredientCollection = OverlayBuilder.buildIngredientCollection(entry);
-        if (ingredientCollection == null) return;
-        ContextMap context = SlotDisplayContext.fromLevel(Minecraft.getInstance().level);
-        ((OverlayRecipeComponent) (Object) this).init(ingredientCollection, context, false,
-                VariantState.getOverlayButtonX(),
-                VariantState.getOverlayButtonY(),
-                VariantState.getOverlayCenterX(),
-                VariantState.getOverlayCenterY(),
-                VariantState.getOverlayButtonWidth());
     }
 
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)

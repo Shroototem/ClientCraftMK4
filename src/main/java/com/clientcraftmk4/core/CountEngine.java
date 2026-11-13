@@ -12,10 +12,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.*;
+
+import static com.clientcraftmk4.core.Constants.LOG;
 
 /**
  * Computes per-recipe craft counts for the ClientCraft tab (plan §6.8).
@@ -28,8 +28,6 @@ import java.util.*;
  * container items only ever flip the {@code containerCraftable} flag.
  */
 public final class CountEngine {
-    private static final Logger LOG = LoggerFactory.getLogger(Constants.MOD_ID);
-
     private CountEngine() {}
 
     /**
@@ -40,7 +38,7 @@ public final class CountEngine {
     public record Previous(Map<RecipeDisplayId, Integer> counts,
                            Set<RecipeDisplayId> containerCraftable,
                            InventorySnapshot snapshot,
-                           long gridSize,
+                           int gridSize,
                            TagIndex.InventoryTags tagState) {}
 
     public static CraftCounts compute(List<RecipeCollection> allCrafting, int gridSize,
@@ -76,7 +74,7 @@ public final class CountEngine {
 
         Map<Item, Integer> combined = checkContainers ? snapshot.combined() : null;
 
-        int totalRecipes = 0, treeCounted = 0, preCheckSkipped = 0, treeSkipped = 0, containerChecked = 0;
+        int totalRecipes = 0, preCheckSkipped = 0, treeSkipped = 0;
         int dpExactCount = 0, simulatedCount = 0, reused = 0;
         // dpExact gate rejection breakdown (debug only): tells which exactness condition
         // forces most sim fallbacks, so future gate tuning is data-driven, not guessed.
@@ -84,8 +82,8 @@ public final class CountEngine {
         long treeComputeNs = 0, verifyNs = 0;
 
         RecipeGraph graph = model.graph();
-        GraphFlatData flat = graph != null ? graph.flat() : null;
-        int totalFlatRecipes = flat != null ? flat.totalRecipes() : 0;
+        GraphFlatData flat = graph.flat();
+        int totalFlatRecipes = flat.totalRecipes();
         boolean quick = ClientCraftConfig.quickCountMode;
 
         // --- Incremental resolve: reuse published counts for recipes whose inputs cannot
@@ -97,10 +95,9 @@ public final class CountEngine {
         // and static per-model data. Absent-from-previous means zero, same as a fresh map.
         BitSet dirty = null;
         boolean incremental = false;
-        if (previous != null && flat != null && totalFlatRecipes > 0
+        if (previous != null && totalFlatRecipes > 0
                 && previous.snapshot() != null && previous.gridSize() == gridSize
                 && previous.tagState() != null
-                && model.modelGeneration() == modelGeneration
                 && (!previous.counts().isEmpty() || !previous.containerCraftable().isEmpty())) {
             dirty = computeDirty(flat, tagIndex, previous.snapshot(), snapshot,
                     tagIndex.craftableChangedSince(previous.tagState()));
@@ -109,9 +106,7 @@ public final class CountEngine {
         int dirtyCount = incremental ? dirty.cardinality() : totalFlatRecipes;
 
         long tReachable = debug ? System.nanoTime() : 0;
-        Map<Item, Integer> reachableSnapshot = checkContainers && !contSnapshot.isEmpty()
-                ? combined
-                : invSnapshot;
+        Map<Item, Integer> reachableSnapshot = checkContainers ? combined : invSnapshot;
         Set<Item> reachableItems = Reachability.compute(graph, reachableSnapshot, gridSize);
         long reachableNs = debug ? System.nanoTime() - tReachable : 0;
 
@@ -119,29 +114,25 @@ public final class CountEngine {
         // map hashing in the fused direct-count scan (millions of hashes in large packs).
         // Non-graph items (practically none — every ingredient is a graph node) ride along
         // in a tiny overflow map so outcomes stay bit-identical to the map version.
-        int[] invCounts = new int[flat != null ? flat.n() : 0];
+        int[] invCounts = new int[flat.n()];
         Map<Item, Integer> invOverflow = null;
-        if (flat != null) {
-            for (Map.Entry<Item, Integer> e : invSnapshot.entrySet()) {
-                Integer id = flat.idMap().get(e.getKey());
-                if (id != null) {
-                    invCounts[id] += e.getValue();
-                } else {
-                    if (invOverflow == null) invOverflow = new HashMap<>();
-                    invOverflow.merge(e.getKey(), e.getValue(), Integer::sum);
-                }
+        for (Map.Entry<Item, Integer> e : invSnapshot.entrySet()) {
+            Integer id = flat.idMap().get(e.getKey());
+            if (id != null) {
+                invCounts[id] += e.getValue();
+            } else {
+                if (invOverflow == null) invOverflow = new HashMap<>();
+                invOverflow.merge(e.getKey(), e.getValue(), Integer::sum);
             }
         }
 
         // Flat reachability bits: one conversion per compute replaces per-option
         // HashSet hashing in the edge-reachability scans. The set itself is kept for
         // the slot path and as the overflow source for non-graph options (see above).
-        boolean[] reachableFlat = new boolean[flat != null ? flat.n() : 0];
-        if (flat != null) {
-            for (Item item : reachableItems) {
-                Integer id = flat.idMap().get(item);
-                if (id != null) reachableFlat[id] = true;
-            }
+        boolean[] reachableFlat = new boolean[flat.n()];
+        for (Item item : reachableItems) {
+            Integer id = flat.idMap().get(item);
+            if (id != null) reachableFlat[id] = true;
         }
 
         // DP counts arrive indexed by recIdx straight from the estimator — no boxed map,
@@ -149,7 +140,7 @@ public final class CountEngine {
         int[] treeCountByRec = new int[totalFlatRecipes];
         int[] treeCombinedCountByRec = new int[totalFlatRecipes];
         boolean[] additiveItems = null;
-        if (graph != null && !quick) {
+        if (!quick) {
             long tTreeCompute = debug ? System.nanoTime() : 0;
             DpEstimator.Estimate estimate = DpEstimator.estimate(
                     graph, invSnapshot, Map.of(), gridSize, Constants.MAX_REPEATS);
@@ -181,6 +172,7 @@ public final class CountEngine {
             resolvedCounts = new HashMap<>((int) (totalFlatRecipes / 0.75f) + 16);
             containerSet = new HashSet<>(64);
         }
+        Results results = new Results(resolvedCounts, containerSet, model, gridSize, combined);
         List<List<RecipeDisplayEntry>> collAllEntries = new ArrayList<>(allCrafting.size());
 
         // Scratch resolver state for the quickCountMode slot-display path, reused
@@ -194,7 +186,7 @@ public final class CountEngine {
             List<RecipeDisplayEntry> allEntries = new ArrayList<>(coll.getRecipes().size());
 
             for (RecipeDisplayEntry entry : coll.getRecipes()) {
-                int recIdx = flat != null ? flat.dispIdToRecIdx().getOrDefault(entry.id(), -1) : -1;
+                int recIdx = flat.dispIdToRecIdx().getOrDefault(entry.id(), -1);
 
                 if (!quick && recIdx >= 0) {
                     // === FLAT ARRAY PATH: zero SlotDisplay processing ===
@@ -259,7 +251,7 @@ public final class CountEngine {
                         }
                         if (dpExact) {
                             resolvedCounts.put(entry.id(), count);
-                            treeCounted++;
+                            results.counted++;
                             dpExactCount++;
                         } else {
                             // Reachability prescreen: unreachable edges prove exact == 0
@@ -276,14 +268,7 @@ public final class CountEngine {
                                         * outputCount;
                                 simulatedCount++;
                             }
-                            if (exact > 0) {
-                                resolvedCounts.put(entry.id(), Math.min(exact, Constants.MAX_REPEATS));
-                                treeCounted++;
-                            } else if (checkContainers && treeCombinedCountByRec[recIdx] > 0
-                                    && ExactSimulator.tryResolveOnce(model, gridSize, entry, combined)) {
-                                containerSet.add(entry.id());
-                                containerChecked++;
-                            }
+                            results.settle(entry, exact, checkContainers && treeCombinedCountByRec[recIdx] > 0);
                         }
                     } else {
                         // Additive sources can cover a deficit no single recipe covers: let the simulator split it.
@@ -298,14 +283,7 @@ public final class CountEngine {
                         if (edgesReachable) {
                             int exact = ExactSimulator.simulateCraftCount(
                                     model, gridSize, entry, invSnapshot, Constants.MAX_REPEATS, 0, additive) * outputCount;
-                            if (exact > 0) {
-                                resolvedCounts.put(entry.id(), Math.min(exact, Constants.MAX_REPEATS));
-                                treeCounted++;
-                            } else if (checkContainers && treeCombinedCountByRec[recIdx] > 0
-                                    && ExactSimulator.tryResolveOnce(model, gridSize, entry, combined)) {
-                                containerSet.add(entry.id());
-                                containerChecked++;
-                            }
+                            results.settle(entry, exact, checkContainers && treeCombinedCountByRec[recIdx] > 0);
                         } else if (checkContainers) {
                             int contCount = treeCombinedCountByRec[recIdx];
                             if (contCount > 0) {
@@ -315,13 +293,7 @@ public final class CountEngine {
                                 // as craftable, never mislabeled as container-craftable.
                                 int exact = ExactSimulator.simulateCraftCount(
                                         model, gridSize, entry, invSnapshot, Constants.MAX_REPEATS, 0, additive) * outputCount;
-                                if (exact > 0) {
-                                    resolvedCounts.put(entry.id(), Math.min(exact, Constants.MAX_REPEATS));
-                                    treeCounted++;
-                                } else if (ExactSimulator.tryResolveOnce(model, gridSize, entry, combined)) {
-                                    containerSet.add(entry.id());
-                                    containerChecked++;
-                                }
+                                results.settle(entry, exact, true);
                             }
                         }
                     }
@@ -339,13 +311,7 @@ public final class CountEngine {
                             containerSet.remove(entry.id());
                             if (Reachability.allSlotsReachable(entry, reachableItems, model.tagIndex())) {
                                 int exact = ExactSimulator.simulateCraftCount(model, gridSize, entry, invSnapshot, Constants.MAX_REPEATS);
-                                if (exact > 0) {
-                                    resolvedCounts.put(entry.id(), Math.min(exact, Constants.MAX_REPEATS));
-                                    treeCounted++;
-                                } else if (checkContainers && ExactSimulator.tryResolveOnce(model, gridSize, entry, combined)) {
-                                    containerSet.add(entry.id());
-                                    containerChecked++;
-                                }
+                                results.settle(entry, exact, checkContainers);
                             }
                         } else {
                             treeSkipped++;
@@ -387,7 +353,7 @@ public final class CountEngine {
         // Container-available items derived from the final container set (identical to the
         // old per-hit accumulation: exactly the outputs of container-craftable recipes).
         Set<Item> containerItemSet = new HashSet<>();
-        if (checkContainers && flat != null) {
+        if (checkContainers) {
             for (RecipeDisplayId id : containerSet) {
                 Integer ri = flat.dispIdToRecIdx().get(id);
                 if (ri == null) continue;
@@ -396,21 +362,18 @@ public final class CountEngine {
             }
         }
 
-        long totalNs = 0;
         if (debug) {
-            totalNs = System.nanoTime() - t0;
+            long totalNs = System.nanoTime() - t0;
             LOG.info("[CC] Resolve: {}us | {} recipes | reachable: {}us ({} items) | model: {}us tree: {}us verify: {}us | counted:{} preSkip:{} treeSkip:{} cont:{} | dpExact:{} sim:{} | gate:cyc{} shr{} crs{} add{} dir{} | {} dirty:{} reused:{}",
                     totalNs / 1_000, totalRecipes,
                     reachableNs / 1_000, reachableItems.size(),
                     modelNs / 1_000, treeComputeNs / 1_000, verifyNs / 1_000,
-                    treeCounted, preCheckSkipped, treeSkipped, containerChecked,
+                    results.counted, preCheckSkipped, treeSkipped, results.containerChecked,
                     dpExactCount, simulatedCount, gateCycle, gateSharing, gateCross, gateAdditive, gateDirect,
                     incremental ? "incr" : "full", dirtyCount, reused);
         }
 
-        return new CraftCounts(
-                resolvedCounts, containerSet, containerItemSet, collAllEntries, tagState,
-                new CraftCounts.Stats(totalNs, treeCounted, preCheckSkipped, treeSkipped, containerChecked));
+        return new CraftCounts(resolvedCounts, containerSet, containerItemSet, collAllEntries, tagState);
     }
 
     /**
@@ -423,23 +386,9 @@ public final class CountEngine {
     static BitSet computeDirty(GraphFlatData f, TagIndex tags,
                                InventorySnapshot prevSnap, InventorySnapshot snap,
                                Set<TagKey<Item>> changedTags) {
-        Map<Item, Integer> prevInv = prevSnap.inventory();
-        Map<Item, Integer> inv = snap.inventory();
         List<Item> changedItems = new ArrayList<>();
-        for (Map.Entry<Item, Integer> e : inv.entrySet()) {
-            if (!Objects.equals(e.getValue(), prevInv.get(e.getKey()))) changedItems.add(e.getKey());
-        }
-        for (Item k : prevInv.keySet()) {
-            if (!inv.containsKey(k)) changedItems.add(k);
-        }
-        Map<Item, Integer> prevCont = prevSnap.container();
-        Map<Item, Integer> cont = snap.container();
-        for (Map.Entry<Item, Integer> e : cont.entrySet()) {
-            if (!Objects.equals(e.getValue(), prevCont.get(e.getKey()))) changedItems.add(e.getKey());
-        }
-        for (Item k : prevCont.keySet()) {
-            if (!cont.containsKey(k)) changedItems.add(k);
-        }
+        addChanged(prevSnap.inventory(), snap.inventory(), changedItems);
+        addChanged(prevSnap.container(), snap.container(), changedItems);
         int[] seeds = new int[changedItems.size()];
         List<int[]> extras = new ArrayList<>();
         Set<TagKey<Item>> seenTags = new HashSet<>();
@@ -448,24 +397,69 @@ public final class CountEngine {
             Integer id = f.idMap().get(item);
             if (id != null) seeds[s++] = id;
             // Non-graph items skip seeding (in no edge) but still propagate their tags.
-            for (TagKey<Item> tag : tags.tagsOf(item)) {
-                if (seenTags.add(tag)) {
-                    int[] arr = f.tagRecIdx().get(tag);
-                    if (arr != null) extras.add(arr);
-                }
-            }
+            addTagRecipes(tags.tagsOf(item), f, seenTags, extras);
         }
-        if (changedTags != null) {
-            for (TagKey<Item> tag : changedTags) {
-                if (seenTags.add(tag)) {
-                    int[] arr = f.tagRecIdx().get(tag);
-                    if (arr != null) extras.add(arr);
-                }
-            }
-        }
+        if (changedTags != null) addTagRecipes(changedTags, f, seenTags, extras);
         if (s < seeds.length) seeds = Arrays.copyOf(seeds, s);
         return DirtySet.dirtyRecipes(f.totalRecipes(), f.n(), seeds, f.dependentItems(),
                 f.itemRecStart(), f.itemRecEnd(), f.itemRecFlat(), extras);
+    }
+
+    /** Appends items whose value differs between the maps (either direction) to {@code out}. */
+    private static void addChanged(Map<Item, Integer> prev, Map<Item, Integer> cur, List<Item> out) {
+        for (Map.Entry<Item, Integer> e : cur.entrySet()) {
+            if (!Objects.equals(e.getValue(), prev.get(e.getKey()))) out.add(e.getKey());
+        }
+        for (Item k : prev.keySet()) {
+            if (!cur.containsKey(k)) out.add(k);
+        }
+    }
+
+    /** Adds the recipe sets of not-yet-seen tags to {@code extras}. */
+    private static void addTagRecipes(Collection<TagKey<Item>> tags, GraphFlatData f,
+                                      Set<TagKey<Item>> seen, List<int[]> extras) {
+        for (TagKey<Item> tag : tags) {
+            if (seen.add(tag)) {
+                int[] arr = f.tagRecIdx().get(tag);
+                if (arr != null) extras.add(arr);
+            }
+        }
+    }
+
+    /**
+     * The count maps one compute publishes, plus the counters its debug line reports.
+     * {@link #settle} is the shared tail of every simulated recipe.
+     */
+    private static final class Results {
+        final Map<RecipeDisplayId, Integer> counts;
+        final Set<RecipeDisplayId> container;
+        final CraftModel model;
+        final int gridSize;
+        final Map<Item, Integer> combined;
+        int counted, containerChecked;
+
+        Results(Map<RecipeDisplayId, Integer> counts, Set<RecipeDisplayId> container,
+                CraftModel model, int gridSize, Map<Item, Integer> combined) {
+            this.counts = counts;
+            this.container = container;
+            this.model = model;
+            this.gridSize = gridSize;
+            this.combined = combined;
+        }
+
+        /**
+         * Records a positive exact count (capped). Otherwise, when {@code probeContainers}, a
+         * single resolve against inventory + containers flags the recipe container-craftable.
+         */
+        void settle(RecipeDisplayEntry entry, int exact, boolean probeContainers) {
+            if (exact > 0) {
+                counts.put(entry.id(), Math.min(exact, Constants.MAX_REPEATS));
+                counted++;
+            } else if (probeContainers && ExactSimulator.tryResolveOnce(model, gridSize, entry, combined)) {
+                container.add(entry.id());
+                containerChecked++;
+            }
+        }
     }
 
     /** Exact direct (no sub-crafting) craftable item count using physical inventory only. */
@@ -529,17 +523,12 @@ public final class CountEngine {
             Set<RecipeDisplayId> containerCraftable,
             Set<Item> containerAvailableItems,
             List<List<RecipeDisplayEntry>> collAllEntries,
-            TagIndex.InventoryTags tagState,
-            Stats stats
+            TagIndex.InventoryTags tagState
     ) {
-        public static final CraftCounts EMPTY = new CraftCounts(
-                Map.of(), Set.of(), Set.of(), List.of(), null,
-                new Stats(0, 0, 0, 0, 0));
+        public static final CraftCounts EMPTY = new CraftCounts(Map.of(), Set.of(), Set.of(), List.of(), null);
 
         public boolean isEmpty() {
             return counts.isEmpty() && containerCraftable.isEmpty() && collAllEntries.isEmpty();
         }
-
-        public record Stats(long totalNs, int treeCounted, int preCheckSkipped, int treeSkipped, int containerChecked) {}
     }
 }

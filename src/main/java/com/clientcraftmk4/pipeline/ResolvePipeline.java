@@ -12,8 +12,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
 import net.minecraft.client.gui.screens.recipebook.SearchRecipeBookCategory;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -21,6 +19,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+
+import static com.clientcraftmk4.core.Constants.LOG;
 
 /**
  * Owns the resolve worker thread, dedupes requests, and publishes results
@@ -33,8 +33,6 @@ import java.util.function.Consumer;
  * behaviour can be diagnosed from the log.
  */
 public final class ResolvePipeline {
-    private static final Logger LOG = LoggerFactory.getLogger(com.clientcraftmk4.core.Constants.MOD_ID);
-
     private static final AtomicReference<ResolveRequest> pending = new AtomicReference<>();
     private static volatile ResolveResult latest = ResolveResult.EMPTY;
     private static final AtomicBoolean computing = new AtomicBoolean();
@@ -96,7 +94,7 @@ public final class ResolvePipeline {
 
         ResolveResult cur = latest;
         if (cur.collections().isEmpty()) {
-            // First open, or after ResolveCache.clearAll: show a placeholder so the tab is
+            // First open, or after clearAll: show a placeholder so the tab is
             // populated instantly while the background resolve runs.
             if (ClientCraftConfig.debugLogging) {
                 LOG.info("[CC] Tab: returning placeholder ({} collections)", allCrafting.size());
@@ -128,7 +126,19 @@ public final class ResolvePipeline {
     public static void refreshNow() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
-        submit(ResolveRequests.fromContext());
+        submit(requestFromContext());
+    }
+
+    /** A request for the current game state (render/main thread only). */
+    private static ResolveRequest requestFromContext() {
+        int gridSize = GameContext.gridSize();
+        CraftModel model = CraftModel.current();
+        InventorySnapshot snap = InventoryProvider.current();
+        List<RecipeCollection> allCrafting = Minecraft.getInstance().player.getRecipeBook()
+                .getCollection(SearchRecipeBookCategory.CRAFTING);
+        return new ResolveRequest(allCrafting, gridSize,
+                ResolveRequest.cacheKey(snap.generation(), gridSize),
+                model != null ? model.modelGeneration() : 0, snap, latest);
     }
 
     private static void compute(ResolveRequest r) {
@@ -154,7 +164,7 @@ public final class ResolvePipeline {
                     LOG.info("[CC] Resolve: result discarded (stale model or empty)");
                 }
                 // Re-render with the last published result; the next tab read picks up the fresh model.
-                RenderSync.run(() -> {
+                Minecraft.getInstance().execute(() -> {
                     notifyPublished(latest);
                     drainPending(-1);
                 });
@@ -169,7 +179,7 @@ public final class ResolvePipeline {
             }
             // Publish + drain on the render thread so a queued duplicate of the request
             // we just published is dropped instead of recomputed.
-            RenderSync.run(() -> {
+            Minecraft.getInstance().execute(() -> {
                 if (CraftModel.generation() != r.modelGeneration()) {
                     // Recipes changed mid-compute: don't publish stale data; re-render with the
                     // last published result.
@@ -191,7 +201,7 @@ public final class ResolvePipeline {
             // Bounded retry: one full resolve (no incremental input, in case it caused the
             // failure) per request key, then give up. The callback alone won't resubmit,
             // because applyFilteredResults hits its memo, so the retry is explicit.
-            RenderSync.run(() -> {
+            Minecraft.getInstance().execute(() -> {
                 notifyPublished(latest);
                 computing.set(false);
                 ResolveRequest next = pending.getAndSet(null);
@@ -256,7 +266,7 @@ public final class ResolvePipeline {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
         try {
-            submit(ResolveRequests.fromContext());
+            submit(requestFromContext());
         } catch (Exception e) {
             LOG.error("[CC] Warmup resolve failed", e);
         }
@@ -271,8 +281,17 @@ public final class ResolvePipeline {
                     && ResolveRequest.gridSizeOf(queuedKey) == ResolveRequest.gridSizeOf(justPublishedKey));
     }
 
-    /** Clears everything (world leave / config change). */
-    public static void reset() {
+    /**
+     * One-stop cache reset (world leave, disconnect, config-screen Done): model, inventory
+     * snapshot and published result.
+     */
+    public static void clearAll() {
+        CraftModel.reset();
+        InventoryProvider.reset();
+        reset();
+    }
+
+    private static void reset() {
         computing.set(false);
         pending.set(null);
         latest = ResolveResult.EMPTY;

@@ -38,11 +38,7 @@ public final class DpEstimator {
             int gridSize,
             int maxOutput) {
 
-        GraphFlatData f = graph.flat();
-        if (f == null) return new Estimate(new int[0], null);
-
-        Ctx ctx = new Ctx(graph, f, inventory, containerInventory, gridSize);
-        return ctx.compute(maxOutput);
+        return new Ctx(graph.flat(), inventory, containerInventory, gridSize).compute(maxOutput);
     }
 
     /** True when a recipe's estimate may be low because one of its ingredients has additive sources. */
@@ -82,7 +78,7 @@ public final class DpEstimator {
             return v >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) v;
         }
 
-        Ctx(RecipeGraph graph, GraphFlatData f,
+        Ctx(GraphFlatData f,
             Map<Item, Integer> inventory, Map<Item, Integer> containerInventory,
             int gridSize) {
             this.f = f;
@@ -93,33 +89,29 @@ public final class DpEstimator {
             comb = new int[n];
             // Single pass over each map directly into the flat arrays — no intermediate
             // combined HashMap copy and no second hashing of the same keys.
-            Map<Item, Integer> ovComb = null;
-            for (var e : inventory.entrySet()) {
-                Integer id = idMap.get(e.getKey());
-                if (id != null) {
-                    comb[id] += e.getValue();
-                } else {
-                    if (ovComb == null) ovComb = new HashMap<>();
-                    ovComb.merge(e.getKey(), e.getValue(), Integer::sum);
-                }
-            }
-            if (containerInventory != null) {
-                for (var e : containerInventory.entrySet()) {
-                    Integer id = idMap.get(e.getKey());
-                    if (id != null) {
-                        comb[id] += e.getValue();
-                    } else {
-                        if (ovComb == null) ovComb = new HashMap<>();
-                        ovComb.merge(e.getKey(), e.getValue(), Integer::sum);
-                    }
-                }
-            }
+            Map<Item, Integer> ovComb = addCounts(inventory, idMap, null);
+            if (containerInventory != null) ovComb = addCounts(containerInventory, idMap, ovComb);
             this.overflowComb = ovComb != null ? ovComb : Map.of();
 
             memoCount = new int[n];
             memoSet = new boolean[n];
             additive = new boolean[n];
             cycleVersions = new int[n];
+        }
+
+        /** Adds {@code counts} into {@code comb}; non-graph items go to {@code overflow} (created on demand, returned). */
+        private Map<Item, Integer> addCounts(Map<Item, Integer> counts, IdentityHashMap<Item, Integer> idMap,
+                                             Map<Item, Integer> overflow) {
+            for (var e : counts.entrySet()) {
+                Integer id = idMap.get(e.getKey());
+                if (id != null) {
+                    comb[id] += e.getValue();
+                } else {
+                    if (overflow == null) overflow = new HashMap<>();
+                    overflow.merge(e.getKey(), e.getValue(), Integer::sum);
+                }
+            }
+            return overflow;
         }
 
         Estimate compute(int maxOutput) {

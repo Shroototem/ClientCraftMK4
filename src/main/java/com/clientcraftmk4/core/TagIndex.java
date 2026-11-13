@@ -5,7 +5,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
 
@@ -180,17 +179,10 @@ public final class TagIndex {
         List<Item> cached = tagMembersCache.get(tag);
         if (cached != null) return cached;
         Minecraft client = Minecraft.getInstance();
-        if (client != null && client.level != null) {
-            var regOpt = client.level.registryAccess().lookupOrThrow(Registries.ITEM);
-            var entriesOpt = regOpt.get(tag);
-            if (entriesOpt.isEmpty()) return null;
-            List<Item> items = new ArrayList<>(entriesOpt.get().size());
-            for (var entry : entriesOpt.get()) items.add(entry.value());
-            tagMembersCache.put(tag, items);
-            return items;
-        }
         // Headless fallback (tests / pre-world): the built-in registry is level-independent.
-        var entriesOpt = BuiltInRegistries.ITEM.get(tag);
+        var entriesOpt = client != null && client.level != null
+                ? client.level.registryAccess().lookupOrThrow(Registries.ITEM).get(tag)
+                : BuiltInRegistries.ITEM.get(tag);
         if (entriesOpt.isEmpty()) return null;
         List<Item> items = new ArrayList<>(entriesOpt.get().size());
         for (var entry : entriesOpt.get()) items.add(entry.value());
@@ -201,12 +193,6 @@ public final class TagIndex {
     /** Number of tags referenced by the recipe set (debug logging). */
     public int knownTagCount() {
         return knownTags.size();
-    }
-
-    /** Display fallback: the first registry member of a tag. */
-    public ItemStack anyTagMember(TagKey<Item> tag) {
-        Item item = tagFallbackItem(tag);
-        return item != null ? new ItemStack(item) : ItemStack.EMPTY;
     }
 
     /** Allocation-free fallback item for hot loops (null = no members). */
@@ -281,19 +267,8 @@ public final class TagIndex {
      */
     private InventoryTags build(long generation, Set<Item> invKeys, Set<Item> contKeys,
                                 Map<Item, Integer> inventory, RecipeIndex recipeIndex) {
-        Map<TagKey<Item>, Set<Item>> invTags = new HashMap<>();
-        for (Item item : invKeys) {
-            for (TagKey<Item> tag : tagsOf(item)) {
-                invTags.computeIfAbsent(tag, k -> new HashSet<>(4)).add(item);
-            }
-        }
-
-        Map<TagKey<Item>, Set<Item>> contTags = new HashMap<>();
-        for (Item item : contKeys) {
-            for (TagKey<Item> tag : tagsOf(item)) {
-                contTags.computeIfAbsent(tag, k -> new HashSet<>(4)).add(item);
-            }
-        }
+        Map<TagKey<Item>, Set<Item>> invTags = groupByTag(invKeys);
+        Map<TagKey<Item>, Set<Item>> contTags = groupByTag(contKeys);
 
         Map<TagKey<Item>, List<Item>> hasInputsMap = new HashMap<>();
         Map<TagKey<Item>, List<Item>> noInputsMap = new HashMap<>();
@@ -318,6 +293,17 @@ public final class TagIndex {
             }
         }
         return new InventoryTags(generation, invKeys, contKeys, invTags, contTags, craftable);
+    }
+
+    /** Known tag → the given items carrying it. */
+    private Map<TagKey<Item>, Set<Item>> groupByTag(Set<Item> items) {
+        Map<TagKey<Item>, Set<Item>> byTag = new HashMap<>();
+        for (Item item : items) {
+            for (TagKey<Item> tag : tagsOf(item)) {
+                byTag.computeIfAbsent(tag, k -> new HashSet<>(4)).add(item);
+            }
+        }
+        return byTag;
     }
 
     /** True when some recipe for {@code item} has every ingredient slot satisfied by the inventory. */

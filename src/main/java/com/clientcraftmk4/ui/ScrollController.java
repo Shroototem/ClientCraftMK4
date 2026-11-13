@@ -2,14 +2,10 @@ package com.clientcraftmk4.ui;
 
 import com.clientcraftmk4.core.GameContext;
 import com.clientcraftmk4.mixin.accessor.RecipeBookPageAccessor;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.recipebook.OverlayRecipeComponent;
 import net.minecraft.client.gui.screens.recipebook.RecipeBookPage;
-import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
-import net.minecraft.util.context.ContextMap;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
-import net.minecraft.world.item.crafting.display.SlotDisplayContext;
 
 import java.lang.ref.WeakReference;
 
@@ -19,8 +15,9 @@ import java.lang.ref.WeakReference;
  * owning-screen guard so closed screens can't hijack scrolling.
  */
 public final class ScrollController {
-    private static final int BOOK_WIDTH = 147;
-    private static final int BOOK_HEIGHT = 166;
+    /** Size of the vanilla recipe book panel, in GUI pixels. */
+    public static final int BOOK_WIDTH = 147;
+    public static final int BOOK_HEIGHT = 166;
 
     private static volatile WeakReference<RecipeBookPage> activeRecipeBookPage = new WeakReference<>(null);
     private static volatile WeakReference<Screen> activeRecipeBookScreen = new WeakReference<>(null);
@@ -55,7 +52,7 @@ public final class ScrollController {
         return page;
     }
 
-    public static boolean isMouseOverBook(double mouseX, double mouseY) {
+    private static boolean isMouseOverBook(double mouseX, double mouseY) {
         return mouseX >= bookLeft && mouseX < bookLeft + BOOK_WIDTH
                 && mouseY >= bookTop && mouseY < bookTop + BOOK_HEIGHT;
     }
@@ -77,22 +74,7 @@ public final class ScrollController {
         if (overlay != null && overlay.isVisible() && VariantState.getActiveVariantCount() > 1) {
             int delta = yoffset > 0 ? -1 : 1;
             RecipeDisplayEntry next = VariantState.cycleActiveVariant(delta);
-            if (next != null) {
-                RecipeCollection ingredientCollection = OverlayBuilder.buildIngredientCollection(next);
-                if (ingredientCollection != null) {
-                    ContextMap context = SlotDisplayContext.fromLevel(Minecraft.getInstance().level);
-                    overlay.init(
-                            ingredientCollection,
-                            context,
-                            false,
-                            VariantState.getOverlayButtonX(),
-                            VariantState.getOverlayButtonY(),
-                            VariantState.getOverlayCenterX(),
-                            VariantState.getOverlayCenterY(),
-                            VariantState.getOverlayButtonWidth()
-                    );
-                }
-            }
+            if (next != null) OverlayBuilder.showVariant(overlay, next);
             return true;
         }
 

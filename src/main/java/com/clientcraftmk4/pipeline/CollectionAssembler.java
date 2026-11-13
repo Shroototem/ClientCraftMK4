@@ -8,11 +8,9 @@ import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Builds the vanilla {@link RecipeCollection}s that the recipe book renders,
@@ -46,7 +44,6 @@ public final class CollectionAssembler {
         List<RecipeCollection> allCrafting = r.allCrafting();
         List<RecipeCollection> result = new ArrayList<>(allCrafting.size());
         Map<RecipeCollection, Integer> ranks = new IdentityHashMap<>(allCrafting.size() + 1);
-        Set<RecipeCollection> autoCraft = new HashSet<>(allCrafting.size() + 1);
         Map<RecipeDisplayId, Integer> counts =
                 new HashMap<>((int) (c.counts().size() / 0.75f) + 1);
 
@@ -104,10 +101,9 @@ public final class CollectionAssembler {
             if (second != null) result.add(second);
             groups[i] = new Group(direct, containerOnly, first, second);
         }
-        autoCraft.addAll(result);
 
         return new ResolveResult(result, counts, c.containerCraftable(), c.containerAvailableItems(),
-                ranks, autoCraft, r.cacheKey(), r.snapshot().generation(), r.modelGeneration(), r.snapshot(),
+                ranks, r.cacheKey(), r.modelGeneration(), r.snapshot(),
                 c.tagState(), new Assembly(allCrafting, r.gridSize(), groups));
     }
 

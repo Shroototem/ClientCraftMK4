@@ -20,10 +20,10 @@ public record ResolveResult(
         Map<RecipeDisplayId, Integer> counts,
         Set<RecipeDisplayId> containerCraftable,
         Set<Item> containerAvailableItems,
+        // Rank per collection this result built (0 craftable, 1 container-only, 2 neither).
+        // Its key set is exactly the ClientCraft tab's own collections.
         Map<RecipeCollection, Integer> ranks,
-        Set<RecipeCollection> autoCraftCollections,
         long cacheKey,
-        long inventoryGeneration,
         long modelGeneration,
         // The snapshot this result was computed from (immutable): anchors incremental
         // resolves, which diff it against the new snapshot to find changed items.
@@ -35,13 +35,32 @@ public record ResolveResult(
         CollectionAssembler.Assembly assembly
 ) {
     public static final ResolveResult EMPTY = new ResolveResult(
-            List.of(), Map.of(), Set.of(), Set.of(), Map.of(), Set.of(), 0, 0, 0,
+            List.of(), Map.of(), Set.of(), Set.of(), Map.of(), 0, 0,
             InventorySnapshot.EMPTY, null, null);
 
     /** Returns a copy with a different collection list (used for the first-open placeholder). */
     public ResolveResult withCollections(List<RecipeCollection> c) {
         return new ResolveResult(c, counts, containerCraftable, containerAvailableItems,
-                ranks, autoCraftCollections, cacheKey, inventoryGeneration, modelGeneration, snapshot, tagState,
-                assembly);
+                ranks, cacheKey, modelGeneration, snapshot, tagState, assembly);
+    }
+
+    /** Craft count of a recipe (0 = not craftable from the inventory). */
+    public int count(RecipeDisplayId id) {
+        return counts.getOrDefault(id, 0);
+    }
+
+    /** True when the recipe is craftable only with container contents. */
+    public boolean isContainerCraftable(RecipeDisplayId id) {
+        return containerCraftable.contains(id);
+    }
+
+    /** Sort rank of a collection; collections this result didn't build rank last (2). */
+    public int rank(RecipeCollection collection) {
+        return ranks.getOrDefault(collection, 2);
+    }
+
+    /** True for collections this result built, i.e. the ClientCraft tab's own. */
+    public boolean isAutoCraft(RecipeCollection collection) {
+        return ranks.containsKey(collection);
     }
 }

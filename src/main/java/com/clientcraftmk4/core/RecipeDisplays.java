@@ -109,12 +109,6 @@ public final class RecipeDisplays {
         return out.isEmpty() ? null : out.getItem();
     }
 
-    /** Resolves the result slot of a recipe display to its output count (0 if unresolvable). */
-    public static int getOutputCount(RecipeDisplay display, Map<Item, Integer> inventory, TagIndex tags) {
-        ItemStack out = resolveSlot(display.result(), inventory, tags, false);
-        return out.isEmpty() ? 0 : out.getCount();
-    }
-
     public static ItemStack resolveResult(RecipeDisplay display, Map<Item, Integer> inventory, TagIndex tags) {
         ItemStack out = resolveSlot(display.result(), inventory, tags, false);
         return out.isEmpty() ? ItemStack.EMPTY : out;
@@ -125,8 +119,10 @@ public final class RecipeDisplays {
         return getOutputItem(display, InventoryProvider.latest().inventory(), tags);
     }
 
+    /** Resolves the result slot of a recipe display to its output count (0 if unresolvable). */
     public static int getOutputCount(RecipeDisplay display, TagIndex tags) {
-        return getOutputCount(display, InventoryProvider.latest().inventory(), tags);
+        ItemStack out = resolveSlot(display.result(), InventoryProvider.latest().inventory(), tags, false);
+        return out.isEmpty() ? 0 : out.getCount();
     }
 
     public static ItemStack resolveResult(RecipeDisplay display, TagIndex tags) {
@@ -156,22 +152,8 @@ public final class RecipeDisplays {
             return new ItemStack(d.stack().item().value(), d.stack().count());
         }
         if (display instanceof SlotDisplay.TagSlotDisplay d) {
-            TagKey<Item> tag = getSlotTag(d);
-            Set<Item> matches = tags.inventoryTagMembers(tag);
-            if (matches != null) {
-                ItemStack best = mostAbundant(matches, inventory);
-                if (!best.isEmpty()) return best;
-            }
-            if (workingCopy) {
-                List<Item> craft = tags.craftableMembers(tag);
-                if (craft != null) {
-                    ItemStack best = mostAbundant(craft, inventory);
-                    if (!best.isEmpty()) return best;
-                }
-            }
-            List<Item> craftable = tags.craftableMembers(tag);
-            if (craftable != null && !craftable.isEmpty()) return new ItemStack(craftable.getFirst());
-            return tags.anyTagMember(tag);
+            Item item = resolveTagItem(d, inventory, tags, workingCopy);
+            return item != null ? new ItemStack(item) : ItemStack.EMPTY;
         }
         if (display instanceof SlotDisplay.WithAnyPotion d) return resolveSlot(d.display(), inventory, tags, workingCopy);
         if (display instanceof SlotDisplay.WithRemainder d) return resolveSlot(d.input(), inventory, tags, workingCopy);
@@ -195,23 +177,6 @@ public final class RecipeDisplays {
         return ItemStack.EMPTY;
     }
 
-    /** The member of {@code candidates} with the largest count in {@code inventory} (ties: registry id). */
-    private static ItemStack mostAbundant(Collection<Item> candidates, Map<Item, Integer> inventory) {
-        Item best = null;
-        int bestCount = 0, bestId = Integer.MAX_VALUE;
-        for (Item item : candidates) {
-            int count = inventory.getOrDefault(item, 0);
-            if (count <= 0) continue;
-            int id = BuiltInRegistries.ITEM.getId(item);
-            if (count > bestCount || (count == bestCount && id < bestId)) {
-                best = item;
-                bestCount = count;
-                bestId = id;
-            }
-        }
-        return best != null ? new ItemStack(best) : ItemStack.EMPTY;
-    }
-
     /**
      * Allocation-free {@link #resolveSlot}: returns the resolved item directly (null = empty)
      * so hot loops avoid {@code new ItemStack} per slot per branch (100k+/resolve GC).
@@ -223,24 +188,7 @@ public final class RecipeDisplays {
         if (display instanceof SlotDisplay.Empty) return null;
         if (display instanceof SlotDisplay.ItemSlotDisplay d) return d.item().value();
         if (display instanceof SlotDisplay.ItemStackSlotDisplay d) return d.stack().item().value();
-        if (display instanceof SlotDisplay.TagSlotDisplay d) {
-            TagKey<Item> tag = getSlotTag(d);
-            Set<Item> matches = tags.inventoryTagMembers(tag);
-            if (matches != null) {
-                Item best = mostAbundantItem(matches, inventory);
-                if (best != null) return best;
-            }
-            if (workingCopy) {
-                List<Item> craft = tags.craftableMembers(tag);
-                if (craft != null) {
-                    Item best = mostAbundantItem(craft, inventory);
-                    if (best != null) return best;
-                }
-            }
-            List<Item> craftable = tags.craftableMembers(tag);
-            if (craftable != null && !craftable.isEmpty()) return craftable.getFirst();
-            return tags.tagFallbackItem(tag);
-        }
+        if (display instanceof SlotDisplay.TagSlotDisplay d) return resolveTagItem(d, inventory, tags, workingCopy);
         if (display instanceof SlotDisplay.WithRemainder d)
             return resolveSlotItem(d.input(), inventory, tags, workingCopy);
         if (display instanceof SlotDisplay.Composite d) {
@@ -262,14 +210,35 @@ public final class RecipeDisplays {
         return null;
     }
 
+    /** Tag-slot step of {@link #resolveSlot} / {@link #resolveSlotItem} (see the order there); null = no member. */
+    private static Item resolveTagItem(SlotDisplay.TagSlotDisplay d, Map<Item, Integer> inventory,
+                                       TagIndex tags, boolean workingCopy) {
+        TagKey<Item> tag = getSlotTag(d);
+        Set<Item> matches = tags.inventoryTagMembers(tag);
+        if (matches != null) {
+            Item best = mostAbundantItem(matches, inventory);
+            if (best != null) return best;
+        }
+        if (workingCopy) {
+            List<Item> craft = tags.craftableMembers(tag);
+            if (craft != null) {
+                Item best = mostAbundantItem(craft, inventory);
+                if (best != null) return best;
+            }
+        }
+        List<Item> craftable = tags.craftableMembers(tag);
+        if (craftable != null && !craftable.isEmpty()) return craftable.getFirst();
+        return tags.tagFallbackItem(tag);
+    }
+
     /** The candidate with the largest count in {@code inventory} (ties: registry id); null if none present. */
-    private static Item mostAbundantItem(Collection<Item> candidates, Map<Item, Integer> inventory) {
+    public static Item mostAbundantItem(Collection<Item> candidates, Map<Item, Integer> inventory) {
         Item best = null;
         int bestCount = 0, bestId = Integer.MAX_VALUE;
         for (Item item : candidates) {
             int count = inventory.getOrDefault(item, 0);
             if (count <= 0) continue;
-            int id = BuiltInRegistries.ITEM.getId(item);
+            int id = registryId(item);
             if (count > bestCount || (count == bestCount && id < bestId)) {
                 best = item;
                 bestCount = count;
@@ -289,8 +258,7 @@ public final class RecipeDisplays {
      * tested against live working counts instead of a snapshot map.
      */
     public static Item resolveSlotItem(SlotDisplay display, WorkMap work, RecipeGraph graph, TagIndex tags) {
-        RecipeGraph.GraphFlatData f = graph.flat();
-        return resolveSlotItem(display, work, graph, f != null ? f.idToItem() : null, tags);
+        return resolveSlotItem(display, work, graph, graph.flat().idToItem(), tags);
     }
 
     private static Item resolveSlotItem(SlotDisplay display, WorkMap work, RecipeGraph graph,
@@ -300,71 +268,14 @@ public final class RecipeDisplays {
         if (display instanceof SlotDisplay.ItemStackSlotDisplay d) return d.stack().item().value();
         if (display instanceof SlotDisplay.TagSlotDisplay d) {
             TagKey<Item> tag = getSlotTag(d);
-            // Precomputed member ids: same candidates as iterating the member
-            // collections, minus per-candidate map hashing. Null pre-graph → legacy path.
-            // Issue #8: pool draws prefer the most abundant member (ties by registry id,
-            // so picks are deterministic) — scarce types stay available for the
-            // type-specific recipes resolved before this flexible slot.
-            int[] matchIds = tags.inventoryTagMemberIds(tag);
-            if (matchIds != null && idToItem != null) {
-                int best = -1, bestCount = 0;
-                for (int mid : matchIds) {
-                    int c = work.get(mid);
-                    if (c <= 0) continue;
-                    if (c > bestCount || (c == bestCount && registryId(idToItem[mid]) < registryId(idToItem[best]))) {
-                        best = mid;
-                        bestCount = c;
-                    }
-                }
-                if (best >= 0) return idToItem[best];
-            } else {
-                Set<Item> matches = tags.inventoryTagMembers(tag);
-                if (matches != null) {
-                    Item best = null;
-                    int bestCount = 0, bestId = Integer.MAX_VALUE;
-                    for (Item item : matches) {
-                        int c = work.get(graph.id(item));
-                        if (c <= 0) continue;
-                        int id = BuiltInRegistries.ITEM.getId(item);
-                        if (c > bestCount || (c == bestCount && id < bestId)) {
-                            best = item;
-                            bestCount = c;
-                            bestId = id;
-                        }
-                    }
-                    if (best != null) return best;
-                }
-            }
-            int[] craftIds = tags.craftableTagMemberIds(tag);
-            if (craftIds != null && idToItem != null) {
-                int best = -1, bestCount = 0;
-                for (int cid : craftIds) {
-                    int c = work.get(cid);
-                    if (c <= 0) continue;
-                    if (c > bestCount || (c == bestCount && registryId(idToItem[cid]) < registryId(idToItem[best]))) {
-                        best = cid;
-                        bestCount = c;
-                    }
-                }
-                if (best >= 0) return idToItem[best];
-            } else {
-                List<Item> craft = tags.craftableMembers(tag);
-                if (craft != null) {
-                    Item best = null;
-                    int bestCount = 0, bestId = Integer.MAX_VALUE;
-                    for (Item item : craft) {
-                        int c = work.get(graph.id(item));
-                        if (c <= 0) continue;
-                        int id = BuiltInRegistries.ITEM.getId(item);
-                        if (c > bestCount || (c == bestCount && id < bestId)) {
-                            best = item;
-                            bestCount = c;
-                            bestId = id;
-                        }
-                    }
-                    if (best != null) return best;
-                }
-            }
+            // Precomputed member ids (always installed once a graph exists). Issue #8: pool
+            // draws prefer the most abundant member (ties by registry id, so picks are
+            // deterministic) — scarce types stay available for the type-specific recipes
+            // resolved before this flexible slot.
+            Item best = mostAbundantId(tags.inventoryTagMemberIds(tag), work, idToItem);
+            if (best != null) return best;
+            best = mostAbundantId(tags.craftableTagMemberIds(tag), work, idToItem);
+            if (best != null) return best;
             List<Item> craftable = tags.craftableMembers(tag);
             if (craftable != null && !craftable.isEmpty()) return craftable.getFirst();
             return tags.tagFallbackItem(tag);
@@ -387,6 +298,21 @@ public final class RecipeDisplays {
             return bestCount > 0 ? best : fallback;
         }
         return null;
+    }
+
+    /** The id with the largest working count (ties: registry id); null if none present or {@code ids} is null. */
+    private static Item mostAbundantId(int[] ids, WorkMap work, Item[] idToItem) {
+        if (ids == null) return null;
+        int best = -1, bestCount = 0;
+        for (int id : ids) {
+            int c = work.get(id);
+            if (c <= 0) continue;
+            if (c > bestCount || (c == bestCount && registryId(idToItem[id]) < registryId(idToItem[best]))) {
+                best = id;
+                bestCount = c;
+            }
+        }
+        return best >= 0 ? idToItem[best] : null;
     }
 
     /** True if any ingredient slot of the entry's recipe strictly requires {@code target}. */
