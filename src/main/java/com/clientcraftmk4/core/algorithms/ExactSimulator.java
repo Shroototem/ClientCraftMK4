@@ -4,7 +4,6 @@ import com.clientcraftmk4.core.CraftModel;
 import com.clientcraftmk4.core.RecipeGraph;
 import com.clientcraftmk4.core.WorkMap;
 import com.clientcraftmk4.core.resolver.QtyResolveContext;
-import com.clientcraftmk4.core.resolver.ResolveContext;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 
@@ -30,7 +29,6 @@ public final class ExactSimulator {
     private static final ThreadLocal<RecipeGraph> SCRATCH_GRAPH = new ThreadLocal<>();
     private static final ThreadLocal<Set<Item>> IN_PROGRESS = ThreadLocal.withInitial(HashSet::new);
     private static final ThreadLocal<QtyResolveContext> QTY_CTX = new ThreadLocal<>();
-    private static final ThreadLocal<ResolveContext> CTX = new ThreadLocal<>();
 
     private ExactSimulator() {}
 
@@ -89,7 +87,9 @@ public final class ExactSimulator {
         WorkMap work = prepared(model.graph(), inventory);
         Set<Item> inProgress = IN_PROGRESS.get();
         inProgress.clear();
-        return resolveCtx(model, gridSize).resolve(entry, work, null, inProgress, 0, null);
+        // The split flag left by the last qty attempt is irrelevant here: a single craft
+        // never has a deficit above 1, so the split path cannot run.
+        return qtyCtx(model, gridSize).resolve(entry, work, null, inProgress, 0, null);
     }
 
     private static boolean tryResolveQty(CraftModel model, int gridSize,
@@ -106,20 +106,11 @@ public final class ExactSimulator {
     }
 
     /**
-     * The cached per-thread resolve contexts must be rebuilt whenever the model
+     * The cached per-thread resolve context must be rebuilt whenever the model
      * (recipe set — e.g. a randomized-recipe datapack) or the grid size changes;
      * a stale context references a differently-sized flat graph and reading item
      * ids from the work map would index out of bounds.
      */
-    private static ResolveContext resolveCtx(CraftModel model, int gridSize) {
-        ResolveContext ctx = CTX.get();
-        if (ctx == null || ctx.modelGeneration() != model.modelGeneration() || ctx.gridSize() != gridSize) {
-            ctx = ResolveContext.of(model, gridSize);
-            CTX.set(ctx);
-        }
-        return ctx;
-    }
-
     private static QtyResolveContext qtyCtx(CraftModel model, int gridSize) {
         QtyResolveContext ctx = QTY_CTX.get();
         if (ctx == null || ctx.modelGeneration() != model.modelGeneration() || ctx.gridSize() != gridSize) {

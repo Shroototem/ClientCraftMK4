@@ -184,15 +184,14 @@ public final class GraphBuilder {
             }
         }
 
+        // ingredient item -> output items of the recipes that use it. Also serves as the
+        // per-recipe reverse-dependency target source (crafted.item() is the map key's item).
         Map<Item, Set<Item>> dependents = new HashMap<>(mapCap);
-        Map<Item, Set<Item>> reverseDependencyTargets = new HashMap<>(mapCap);
-        for (Map.Entry<Item, List<CraftedItem>> e : allRecipesMap.entrySet()) {
-            Item outputItem = e.getKey();
-            for (CraftedItem crafted : e.getValue()) {
+        for (List<CraftedItem> recipes : allRecipesMap.values()) {
+            for (CraftedItem crafted : recipes) {
                 for (IngredientEdge edge : crafted.ingredients()) {
                     for (IngredientOption option : edge.options()) {
                         dependents.computeIfAbsent(option.item(), k -> new HashSet<>(4)).add(crafted.item());
-                        reverseDependencyTargets.computeIfAbsent(option.item(), k -> new HashSet<>(4)).add(outputItem);
                     }
                 }
             }
@@ -205,15 +204,13 @@ public final class GraphBuilder {
             }
         }
 
-        GraphFlatData flat = buildFlatData(topologicalOrder, resolved, allRecipesMap, reverseDependencyTargets,
-                tagIndex, dependents, index);
+        GraphFlatData flat = buildFlatData(topologicalOrder, resolved, allRecipesMap, tagIndex, dependents, index);
         return new RecipeGraph(allRecipesMap, dependents, flat, zeroIngredientRecipes);
     }
 
     private static GraphFlatData buildFlatData(
             List<Item> topo, Map<Item, RecipeNode> resolved, Map<Item, List<CraftedItem>> allRecipesMap,
-            Map<Item, Set<Item>> reverseDependencyTargets, TagIndex tagIndex,
-            Map<Item, Set<Item>> dependents, RecipeIndex index) {
+            TagIndex tagIndex, Map<Item, Set<Item>> dependents, RecipeIndex index) {
 
         int n = topo.size();
         IdentityHashMap<Item, Integer> idMap = new IdentityHashMap<>((int) (n / 0.75f) + 1);
@@ -231,30 +228,27 @@ public final class GraphBuilder {
         int[] primaryRecIdx = new int[n];
         java.util.Arrays.fill(primaryRecIdx, -1);
 
-        List<List<Integer>> tmpItemRecipes = new ArrayList<>(n);
-        for (int i = 0; i < n; i++) tmpItemRecipes.add(null);
-
+        // Recipes are numbered item by item in flat-id order, so each item's recipes occupy
+        // the contiguous range [itemRecStart, itemRecEnd) and itemRecFlat is the identity.
+        int[] itemRecStart = new int[n];
+        int[] itemRecEnd = new int[n];
         List<CraftedItem> orderedCrafted = new ArrayList<>();
-        // NOTE: the old int[3]-per-recipe recData list is gone — the ri loop below reads
-        // outId/outputCount/gridSize straight off the CraftedItem (same values, no garbage).
 
         int recipeIdx = 0;
         for (int i = 0; i < n; i++) {
             List<CraftedItem> recipes = allRecipesMap.getOrDefault(idToItem[i], List.of());
             if (recipes.isEmpty()) continue;
 
-            List<Integer> rIndices = new ArrayList<>(recipes.size());
-            for (CraftedItem c : recipes) {
-                if (rIndices.isEmpty()) primaryRecIdx[i] = recipeIdx;
-                rIndices.add(recipeIdx);
-
-                orderedCrafted.add(c);
-                recipeIdx++;
-            }
-            tmpItemRecipes.set(i, rIndices);
+            primaryRecIdx[i] = recipeIdx;
+            itemRecStart[i] = recipeIdx;
+            orderedCrafted.addAll(recipes);
+            recipeIdx += recipes.size();
+            itemRecEnd[i] = recipeIdx;
         }
 
         int totalRecipes = recipeIdx;
+        int[] itemRecFlat = new int[totalRecipes];
+        for (int ri = 0; ri < totalRecipes; ri++) itemRecFlat[ri] = ri;
 
         int totalEdges = 0;
         int totalOpts = 0;
@@ -301,24 +295,6 @@ public final class GraphBuilder {
             recEdgeEnd[ri] = ei;
         }
 
-        int totalItemRecs = 0;
-        int[] itemRecStart = new int[n];
-        int[] itemRecEnd = new int[n];
-        for (int i = 0; i < n; i++) {
-            List<Integer> r = tmpItemRecipes.get(i);
-            if (r == null || r.isEmpty()) continue;
-            itemRecStart[i] = totalItemRecs;
-            totalItemRecs += r.size();
-            itemRecEnd[i] = totalItemRecs;
-        }
-        int[] itemRecFlat = new int[totalItemRecs];
-        int pos = 0;
-        for (int i = 0; i < n; i++) {
-            List<Integer> r = tmpItemRecipes.get(i);
-            if (r == null || r.isEmpty()) continue;
-            for (int idx : r) itemRecFlat[pos++] = idx;
-        }
-
         Map<RecipeDisplayId, Integer> dispIdToRecIdx = new HashMap<>((int) (totalRecipes / 0.75f) + 1);
         for (int ri = 0; ri < totalRecipes; ri++) {
             dispIdToRecIdx.put(recDispId[ri], ri);
@@ -333,7 +309,7 @@ public final class GraphBuilder {
         for (int ri = 0; ri < totalRecipes; ri++) {
             Item outItem = recOutId[ri] >= 0 ? idToItem[recOutId[ri]] : null;
             Set<Item> targets = outItem != null
-                    ? reverseDependencyTargets.getOrDefault(outItem, Set.of())
+                    ? dependents.getOrDefault(outItem, Set.of())
                     : Set.of();
             recReverseTargets[ri] = targets;
             if (targets.isEmpty()) continue;

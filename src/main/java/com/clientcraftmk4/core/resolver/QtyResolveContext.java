@@ -2,37 +2,63 @@ package com.clientcraftmk4.core.resolver;
 
 import com.clientcraftmk4.core.Constants;
 import com.clientcraftmk4.core.CraftModel;
+import com.clientcraftmk4.core.InventoryProvider;
 import com.clientcraftmk4.core.RecipeDisplays;
 import com.clientcraftmk4.core.RecipeGraph;
+import com.clientcraftmk4.core.RecipeGraph.GraphFlatData;
 import com.clientcraftmk4.core.RecipeIndex;
 import com.clientcraftmk4.core.TagIndex;
 import com.clientcraftmk4.core.WorkMap;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
 
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * Batched feasibility search — the byte-equivalent port of MK4's
- * {@code resolveQty}/{@code trySubCraftQty}/{@code tryTagFallbackQty}, running
- * on the journal-rollback {@link WorkMap}. Satisfies {@code qty} crafts of an
- * entry in a single pass: each slot's per-craft need is multiplied by qty,
- * deficits are sub-crafted in bulk ({@code ceil(deficit/subOutput)} crafts,
- * leftovers retained), with the same cycle guards and depth-≤-1 tag fallback as
- * {@link ResolveContext}.
+ * Feasibility search — the port of MK4's {@code resolveQty}/{@code trySubCraftQty}/
+ * {@code tryTagFallbackQty}, running on the journal-rollback {@link WorkMap}. Satisfies
+ * {@code qty} crafts of an entry in a single pass: each slot's per-craft need is multiplied
+ * by qty, deficits are sub-crafted in bulk ({@code ceil(deficit/subOutput)} crafts,
+ * leftovers retained).
+ *
+ * <p>{@link #resolve} is the single-craft search ({@code qty = 1}): every deficit is then at
+ * most 1, so each sub-craft runs once and keeps {@code subOutput - 1} leftovers and the
+ * split-deficit path never runs — exactly MK4's {@code resolve}/{@code trySubCraft}/
+ * {@code tryTagFallback}.
+ *
+ * <p>Subtle behaviours preserved (plan §1.4): MAX_DEPTH 10; inProgress re-entry guard;
+ * root-output cycle guard; tag fallback at depth ≤ 1 only; sub-recipe order = recipe-book
+ * order; tag fallback picks are deterministic (ties by registry id instead of MK4's undefined
+ * HashMap order — plan §7.3).
  *
  * <p>Slot order (issue #8): ingredient slots are processed least-flexible-first
- * ({@link RecipeIndex#resolveSlots}), matching {@link ResolveContext}, so the
- * exact counts agree with the plan the crafter will execute; tag pool draws
- * prefer the most abundant member (see {@code tryTagFallbackQty}).
+ * ({@link RecipeIndex#resolveSlots}) — type-specific ingredients reserve their items before
+ * any tag-flexible pool draw, and pool draws prefer the most abundant member (see
+ * {@code tryTagFallbackQty}), so a flexible sub-craft like a chest (any {@code #planks})
+ * can no longer consume the specific planks a sibling slot like a birch boat needs.
  */
-public final class QtyResolveContext extends ResolverBase {
+public final class QtyResolveContext {
+    private final RecipeIndex index;
+    private final TagIndex tags;
+    private final RecipeGraph graph;
+    private final int gridSize;
+    private final long modelGeneration;
+
     private QtyResolveContext(RecipeIndex index, TagIndex tags, RecipeGraph graph, int gridSize, long modelGeneration) {
-        super(index, tags, graph, gridSize, modelGeneration);
+        this.index = index;
+        this.tags = tags;
+        this.graph = graph;
+        this.gridSize = gridSize;
+        this.modelGeneration = modelGeneration;
     }
 
     public static QtyResolveContext of(CraftModel model, int gridSize) {
@@ -49,6 +75,22 @@ public final class QtyResolveContext extends ResolverBase {
 
     public void setSplitDeficits(boolean splitDeficits) {
         this.splitDeficits = splitDeficits;
+    }
+
+    /** Model generation this context was built from (stale-cache detection). */
+    public long modelGeneration() {
+        return modelGeneration;
+    }
+
+    /** Grid size this context was built for (stale-cache detection). */
+    public int gridSize() {
+        return gridSize;
+    }
+
+    /** Single-craft feasibility: {@link #resolveQty} with {@code qty = 1} (see class doc). */
+    public boolean resolve(RecipeDisplayEntry entry, WorkMap work, List<RecipeDisplayId> stepsOut,
+                           Set<Item> inProgress, int depth, Item rootOutput) {
+        return resolveQty(entry, work, 1, stepsOut, inProgress, depth, rootOutput);
     }
 
     public boolean resolveQty(RecipeDisplayEntry entry, WorkMap work, int qty,
@@ -68,8 +110,8 @@ public final class QtyResolveContext extends ResolverBase {
         int mark = work.mark();
         int stepsStart = stepsOut != null ? stepsOut.size() : 0;
 
-        // Least-flexible-first slot order (issue #8), same as ResolveContext.resolve:
-        // type-specific ingredients reserve their items before tag-flexible pool draws.
+        // Least-flexible-first slot order (issue #8): type-specific ingredients reserve
+        // their items before tag-flexible pool draws.
         for (SlotDisplay slot : index.resolveSlots(entry)) {
             if (slot instanceof SlotDisplay.Empty) continue;
 
@@ -191,6 +233,70 @@ public final class QtyResolveContext extends ResolverBase {
             return need <= 0;
         }
         return false;
+    }
+
+    /**
+     * Memoised recipe outputs. The live inventory map is immutable once published (the
+     * provider builds fresh maps per read and never mutates them), so map *identity* is an
+     * exact change detector: same object ⟹ same content ⟹ cached outputs valid. A changed
+     * live map clears the cache, reproducing uncached behavior exactly.
+     */
+    private Map<Item, Integer> outBasis = null;
+    private final Map<RecipeDisplayId, ResolvedOutput> outCache = new HashMap<>();
+
+    private record ResolvedOutput(Item item, int count) {}
+
+    /** Recipe output item under the live inventory (null = unresolvable), memoised. */
+    public Item outItem(RecipeDisplayEntry entry) {
+        return outFor(entry).item();
+    }
+
+    /** Recipe output count under the live inventory (0 = unresolvable), memoised. */
+    public int outCount(RecipeDisplayEntry entry) {
+        return outFor(entry).count();
+    }
+
+    private ResolvedOutput outFor(RecipeDisplayEntry entry) {
+        Map<Item, Integer> live = InventoryProvider.latest().inventory();
+        if (live != outBasis) {
+            outCache.clear();
+            outBasis = live;
+        }
+        ResolvedOutput o = outCache.get(entry.id());
+        if (o == null) {
+            ItemStack s = RecipeDisplays.resolveSlot(entry.display().result(), live, tags, false);
+            o = s.isEmpty() ? new ResolvedOutput(null, 0) : new ResolvedOutput(s.getItem(), s.getCount());
+            outCache.put(entry.id(), o);
+        }
+        return o;
+    }
+
+    /**
+     * Scans the working map for the most abundant item matching {@code tag}, other than
+     * {@code alreadyTried}, and returns its flat id (-1 if none). The global tag indices miss
+     * sub-crafted leftovers, hence the working-map scan. Membership is a BitSet read — the
+     * registry {@code holder.is(tag)} walk is only the pre-graph fallback. Issue #8: drawing
+     * from the most abundant member leaves scarce types (the ones a specific recipe may still
+     * need) untouched; ties go to the lower registry id, so the scan order does not matter.
+     */
+    private int mostAbundantInWork(WorkMap work, TagKey<Item> tag, Item alreadyTried) {
+        GraphFlatData f = graph.flat();
+        BitSet bits = tags.flatTagBits(tag);
+        int best = -1, bestCount = 0;
+        for (int i = 0; i < work.presentSize(); i++) {
+            int pid = work.presentIdAt(i);
+            int count = work.get(pid);
+            if (count <= 0 || count < bestCount) continue;
+            Item it = f.idToItem()[pid];
+            if (it.equals(alreadyTried)) continue;
+            if (count == bestCount && BuiltInRegistries.ITEM.getId(it) >= BuiltInRegistries.ITEM.getId(f.idToItem()[best])) continue;
+            boolean matches = bits != null ? bits.get(pid) : it.builtInRegistryHolder().is(tag);
+            if (matches) {
+                best = pid;
+                bestCount = count;
+            }
+        }
+        return best;
     }
 
     private static void rollbackSteps(List<RecipeDisplayId> stepsOut, int stepsStart) {

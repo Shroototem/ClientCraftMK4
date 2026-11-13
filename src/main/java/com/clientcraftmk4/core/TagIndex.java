@@ -105,16 +105,9 @@ public final class TagIndex {
         return changed.isEmpty() ? Set.of() : Set.copyOf(changed);
     }
 
-    /** Recursively collects the tags referenced by a slot tree. */
-    public void collectTags(SlotDisplay slot) {
-        if (slot instanceof SlotDisplay.TagSlotDisplay d) {
-            TagKey<Item> tag = RecipeDisplays.getSlotTag(d);
-            if (tag != null) knownTags.add(tag);
-        } else if (slot instanceof SlotDisplay.Composite d) {
-            for (SlotDisplay sub : d.contents()) collectTags(sub);
-        } else if (slot instanceof SlotDisplay.WithRemainder d) {
-            collectTags(d.input());
-        }
+    /** Registers a tag referenced by the recipe set (called while building the recipe index). */
+    void addKnownTag(TagKey<Item> tag) {
+        knownTags.add(tag);
     }
 
     /** Tags referenced by the recipe set (read by the graph builder for flat tag data). */

@@ -266,28 +266,34 @@ public final class RecipeIndex {
                 if (out != null) index.computeIfAbsent(out, k -> new ArrayList<>(2)).add(entry);
                 List<SlotDisplay> slots = RecipeDisplays.getSlots(entry);
                 if (slots == null) continue;
-                for (SlotDisplay slot : slots) tagIndex.collectTags(slot);
+                // One walk per slot tree: registers each tag as known and collects the entry's
+                // deduped tag list (allocated only when the recipe has a tag slot).
                 List<TagKey<Item>> tags = null;
-                for (SlotDisplay slot : slots) {
-                    if (tags == null) tags = new ArrayList<>(2);
-                    collectEntryTagsInto(slot, tags);
-                }
-                if (tags != null && !tags.isEmpty()) entryTags.put(entry.id(), tags);
+                for (SlotDisplay slot : slots) tags = collectTags(slot, tagIndex, tags);
+                if (tags != null) entryTags.put(entry.id(), tags);
             }
         }
         for (Item item : index.keySet()) tagIndex.tagsOf(item);
         return new RecipeIndex(index, tagIndex, entryTags);
     }
 
-    /** Tags referenced by one slot tree (deduped), mirroring {@link TagIndex#collectTags}. */
-    private static void collectEntryTagsInto(SlotDisplay slot, List<TagKey<Item>> out) {
+    /**
+     * Walks one slot tree: adds every referenced tag to the index's known set and to
+     * {@code out} (deduped, first-seen order). Returns {@code out}, allocated on first tag.
+     */
+    private static List<TagKey<Item>> collectTags(SlotDisplay slot, TagIndex tagIndex, List<TagKey<Item>> out) {
         if (slot instanceof SlotDisplay.TagSlotDisplay) {
             TagKey<Item> tag = RecipeDisplays.getSlotTag(slot);
-            if (tag != null && !out.contains(tag)) out.add(tag);
+            if (tag != null) {
+                tagIndex.addKnownTag(tag);
+                if (out == null) out = new ArrayList<>(2);
+                if (!out.contains(tag)) out.add(tag);
+            }
         } else if (slot instanceof SlotDisplay.Composite d) {
-            for (SlotDisplay sub : d.contents()) collectEntryTagsInto(sub, out);
+            for (SlotDisplay sub : d.contents()) out = collectTags(sub, tagIndex, out);
         } else if (slot instanceof SlotDisplay.WithRemainder d) {
-            collectEntryTagsInto(d.input(), out);
+            out = collectTags(d.input(), tagIndex, out);
         }
+        return out;
     }
 }

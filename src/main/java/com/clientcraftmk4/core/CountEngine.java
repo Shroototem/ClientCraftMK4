@@ -5,7 +5,7 @@ import com.clientcraftmk4.core.RecipeGraph.GraphFlatData;
 import com.clientcraftmk4.core.algorithms.DpEstimator;
 import com.clientcraftmk4.core.algorithms.ExactSimulator;
 import com.clientcraftmk4.core.algorithms.Reachability;
-import com.clientcraftmk4.core.resolver.ResolveContext;
+import com.clientcraftmk4.core.resolver.QtyResolveContext;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
@@ -177,8 +177,8 @@ public final class CountEngine {
 
         // Scratch resolver state for the quickCountMode slot-display path, reused
         // across entries instead of a fresh WorkMap (full inventory re-sort) and
-        // ResolveContext per recipe.
-        ResolveContext quickCtx = quick ? ResolveContext.of(model, gridSize) : null;
+        // resolve context per recipe.
+        QtyResolveContext quickCtx = quick ? QtyResolveContext.of(model, gridSize) : null;
         WorkMap quickWork = quickCtx != null ? WorkMap.from(invSnapshot, graph) : null;
         Set<Item> quickInProgress = quickCtx != null ? new HashSet<>() : null;
 

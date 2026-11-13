@@ -1,6 +1,6 @@
 package com.clientcraftmk4.core;
 
-import com.clientcraftmk4.core.resolver.ResolveContext;
+import com.clientcraftmk4.core.resolver.QtyResolveContext;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponentMap;
@@ -47,7 +47,7 @@ class VariantAllocationTest {
     private static RecipeIndex index;
     private static TagIndex tags;
     private static RecipeGraph graph;
-    private static ResolveContext ctx;
+    private static QtyResolveContext ctx;
     private static RecipeDisplayEntry chest;
     private static RecipeDisplayEntry boat;
     private static RecipeDisplayEntry target;
@@ -89,7 +89,7 @@ class VariantAllocationTest {
         index = RecipeIndex.build(List.of(new net.minecraft.client.gui.screens.recipebook.RecipeCollection(
                 List.of(chest, boat, target, flexOne))), tags);
         graph = GraphBuilder.build(index, tags);
-        ctx = ResolveContext.of(index, tags, graph, 3);
+        ctx = QtyResolveContext.of(index, tags, graph, 3);
     }
 
     /**

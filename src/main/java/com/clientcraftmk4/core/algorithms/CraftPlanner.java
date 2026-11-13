@@ -9,7 +9,7 @@ import com.clientcraftmk4.core.InventorySnapshot;
 import com.clientcraftmk4.core.RecipeDisplays;
 import com.clientcraftmk4.core.TagIndex;
 import com.clientcraftmk4.core.WorkMap;
-import com.clientcraftmk4.core.resolver.ResolveContext;
+import com.clientcraftmk4.core.resolver.QtyResolveContext;
 import com.clientcraftmk4.craft.AutoCrafter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -130,9 +130,9 @@ public final class CraftPlanner {
         long t0 = ClientCraftConfig.debugLogging ? System.nanoTime() : 0;
 
         WorkMap available = WorkMap.from(snap.inventory(), model.graph());
-        // One shared context per plan: the old code built a fresh ResolveContext per repeat
+        // One shared context per plan: the old code built a fresh resolve context per repeat
         // (up to 999x per ALL click); the context is stateless w.r.t. the work map.
-        ResolveContext ctx = ResolveContext.of(model, gridSize);
+        QtyResolveContext ctx = QtyResolveContext.of(model, gridSize);
         List<RecipeDisplayId> firstSteps = new ArrayList<>();
         if (!ctx.resolve(target, available, firstSteps, new HashSet<>(), 0, null)) {
             return null;

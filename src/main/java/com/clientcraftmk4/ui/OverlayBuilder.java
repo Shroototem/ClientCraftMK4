@@ -10,7 +10,7 @@ import com.clientcraftmk4.core.InventorySnapshot;
 import com.clientcraftmk4.core.RecipeDisplays;
 import com.clientcraftmk4.core.TagIndex;
 import com.clientcraftmk4.core.WorkMap;
-import com.clientcraftmk4.core.resolver.ResolveContext;
+import com.clientcraftmk4.core.resolver.QtyResolveContext;
 import com.clientcraftmk4.mixin.accessor.RecipeCollectionAccessor;
 import com.clientcraftmk4.pipeline.ResolvePipeline;
 import com.clientcraftmk4.pipeline.ResolveResult;
@@ -191,7 +191,7 @@ public final class OverlayBuilder {
         InventorySnapshot snap = InventoryProvider.current();
         model.tagIndex().ensureFresh(snap, model.recipeIndex());
         WorkMap work = WorkMap.from(snap.inventory(), model.graph());
-        return ResolveContext.of(model, GameContext.gridSize()).resolve(target, work, null, new HashSet<>(), 0, null);
+        return QtyResolveContext.of(model, GameContext.gridSize()).resolve(target, work, null, new HashSet<>(), 0, null);
     }
 
     // --- Grid filling (plan §5.8 G1/G2) ---
@@ -255,7 +255,7 @@ public final class OverlayBuilder {
         final int gridSize;
         final RecipeGraph graph;
         final GraphFlatData flat;
-        final ResolveContext resolveCtx;
+        final QtyResolveContext resolveCtx;
         final Item rootOutput;
         final Set<Item> inProgress = new HashSet<>();
         /** Working inventory for sub-recipe attempts; reset from the caller's map before each one. */
@@ -266,7 +266,7 @@ public final class OverlayBuilder {
             this.gridSize = gridSize;
             this.graph = model.graph();
             this.flat = graph.flat();
-            this.resolveCtx = ResolveContext.of(model, gridSize);
+            this.resolveCtx = QtyResolveContext.of(model, gridSize);
             this.rootOutput = rootOutput;
             this.work = new WorkMap(Math.max(16, flat.n()));
         }
