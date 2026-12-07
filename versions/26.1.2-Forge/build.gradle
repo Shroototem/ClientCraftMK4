@@ -1,0 +1,132 @@
+plugins {
+    id 'java'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '[7.0.41,8.0)'
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared code: this build compiles the repo's main sources as Stonecutter resolves them for
+// ${stonecutter_version}, minus the Fabric-only files. Only the Forge entrypoint and mods.toml
+// live in this folder.
+// ---------------------------------------------------------------------------------------------
+def repoRoot = rootDir.parentFile.parentFile
+def rootProps = new Properties()
+repoRoot.toPath().resolve('gradle.properties').withInputStream { rootProps.load(it) }
+def generatedDir = new File(repoRoot, "versions/${stonecutter_version}/build/generated/stonecutter")
+def fabricOnly = [
+        'com/clientcraftmk4/ClientCraftMod.java',
+        'com/clientcraftmk4/config/ClientCraftModMenuIntegration.java',
+]
+
+group = maven_group
+version = rootProps.getProperty('mod_version') + "+" + minecraft_version + "-forge"
+
+base {
+    archivesName = "${archives_base_name}"
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+// Runs the root (Fabric/Stonecutter) build just far enough to emit the ${stonecutter_version}
+// sources. stonecutterGenerate is marked internal; if a Stonecutter update renames it,
+// :${stonecutter_version}:compileJava produces the same output.
+def stonecutterSources = tasks.register('stonecutterSources', Exec) {
+    group = 'clientcraft'
+    description = "Generates the shared ${stonecutter_version} sources via the root Stonecutter build."
+    workingDir = repoRoot
+    def gradlew = System.getProperty('os.name').toLowerCase().contains('windows') ? 'gradlew.bat' : './gradlew'
+    commandLine gradlew, '-q',
+            ":${stonecutter_version}:stonecutterGenerate", ":${stonecutter_version}:stonecutterGenerateTest"
+    outputs.dir(generatedDir)
+    outputs.upToDateWhen { false } // the root build does its own up-to-date check
+}
+
+def sharedJava = tasks.register('syncSharedJava', Sync) {
+    dependsOn stonecutterSources
+    from(new File(generatedDir, 'main/java')) { exclude fabricOnly }
+    into layout.buildDirectory.dir('shared/java')
+}
+def sharedTestJava = tasks.register('syncSharedTestJava', Sync) {
+    dependsOn stonecutterSources
+    from new File(generatedDir, 'test/java')
+    into layout.buildDirectory.dir('shared/testJava')
+}
+def sharedResources = tasks.register('syncSharedResources', Sync) {
+    from(new File(repoRoot, 'src/main/resources')) {
+        exclude 'fabric.mod.json'
+        // Forge ships Sponge Mixin 0.8.7, whose highest known level is JAVA_21 (JAVA_25 fails to parse).
+        filesMatching('*.mixins.json') { filter { it.replace('"JAVA_25"', '"JAVA_21"') } }
+    }
+    into layout.buildDirectory.dir('shared/resources')
+}
+
+sourceSets {
+    main {
+        java.srcDir(sharedJava)
+        resources.srcDir(sharedResources)
+    }
+    test {
+        java.srcDir(sharedTestJava)
+    }
+}
+
+minecraft {
+    runs {
+        configureEach {
+            workingDir.convention layout.projectDirectory.dir('run')
+            // Mixin reads its config from the jar manifest in production; dev runs need it on the command line.
+            args "--mixin.config=${mod_id}.mixins.json"
+        }
+        register('client')
+    }
+}
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${minecraft_version}-${forge_version}")
+    testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
+
+processResources {
+    def props = [
+            version          : version,
+            mod_id           : mod_id,
+            minecraft_version: minecraft_version,
+            mc_next_version  : mc_next_version,
+            forge_major      : forge_major,
+    ]
+    inputs.properties props
+    filteringCharset "UTF-8"
+    filesMatching("META-INF/mods.toml") {
+        expand props
+    }
+}
+
+jar {
+    manifest {
+        // Lets Mixin find our config at runtime.
+        attributes['MixinConfigs'] = "${mod_id}.mixins.json"
+    }
+    from(new File(repoRoot, "LICENSE")) {
+        rename { "${it}_${base.archivesName.get()}" }
+    }
+}

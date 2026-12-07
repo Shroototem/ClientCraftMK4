@@ -3,7 +3,6 @@ package com.clientcraftmk4.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonSyntaxException;
-import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -17,14 +16,17 @@ import java.nio.file.StandardCopyOption;
  */
 public class ClientCraftConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("clientcraftmk4.json");
+    private static final String FILE_NAME = "clientcraftmk4.json";
+    /** Set by {@link #load}; the loader entrypoint supplies its config dir, keeping this class loader-neutral. */
+    private static Path CONFIG_PATH;
 
     public static int delayTicks = 0;
     public static boolean searchContainers = false;
     public static boolean quickCountMode = false;
     public static boolean debugLogging = false;
 
-    public static void load() {
+    public static void load(Path configDir) {
+        CONFIG_PATH = configDir.resolve(FILE_NAME);
         if (Files.exists(CONFIG_PATH)) {
             Data data = read(CONFIG_PATH);
             if (data != null) apply(data);
@@ -56,6 +58,7 @@ public class ClientCraftConfig {
         data.debugLogging = debugLogging;
         // Atomic write: a crash mid-save previously left a truncated
         // clientcraftmk4.json behind. Same file content on success.
+        if (CONFIG_PATH == null) return; // load() not called yet: nothing to save to
         Path tmp = CONFIG_PATH.resolveSibling(CONFIG_PATH.getFileName() + ".tmp");
         try (Writer writer = Files.newBufferedWriter(tmp)) {
             GSON.toJson(data, writer);
