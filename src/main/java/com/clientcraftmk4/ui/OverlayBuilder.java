@@ -16,6 +16,7 @@ import com.clientcraftmk4.pipeline.ResolvePipeline;
 import com.clientcraftmk4.pipeline.ResolveResult;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.recipebook.OverlayRecipeComponent;
+import net.minecraft.client.gui.screens.recipebook.RecipeButton;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.TagKey;
@@ -117,10 +118,62 @@ public final class OverlayBuilder {
 
     /** Re-initialises {@code overlay} with {@code ingredients} at the overlay position stored in {@link VariantState}. */
     public static void initOverlay(OverlayRecipeComponent overlay, RecipeCollection ingredients) {
+        // 26.4's init builds vanilla buttons from the opener; the grid UI is self-drawn, so just show it.
+        //? if >=26.4 {
+        /*((OverlayHost) overlay).clientcraft$openCustom(null);
+        *///?}
+        //? if <26.4 {
         overlay.init(ingredients, SlotDisplayContext.fromLevel(Minecraft.getInstance().level), false,
                 VariantState.getOverlayButtonX(), VariantState.getOverlayButtonY(),
                 VariantState.getOverlayCenterX(), VariantState.getOverlayCenterY(),
                 VariantState.getOverlayButtonWidth());
+        //?}
+    }
+
+    /**
+     * Prepares the ingredient-grid overlay for a right-clicked result button: variants are
+     * the craftable and container-craftable entries of its collection, starting on the
+     * recipe currently shown. Returns the ingredient collection to open the overlay with,
+     * or null when the button isn't a ClientCraft result or no grid can be built.
+     */
+    public static RecipeCollection prepareFromButton(RecipeButton button, int centerX, int centerY) {
+        RecipeCollection collection = button.getCollection();
+        // One pipeline snapshot per click (was a volatile read per entry below).
+        ResolveResult snapshot = ResolvePipeline.current();
+        if (!snapshot.isAutoCraft(collection)) return null;
+
+        RecipeDisplayId current = button.getCurrentRecipe();
+        List<RecipeDisplayEntry> recipes = collection.getRecipes();
+        List<RecipeDisplayEntry> variants = new ArrayList<>(recipes.size());
+        for (RecipeDisplayEntry entry : recipes) {
+            if (collection.isCraftable(entry.id()) || snapshot.isContainerCraftable(entry.id())) {
+                variants.add(entry);
+            }
+        }
+        if (variants.isEmpty()) {
+            for (RecipeDisplayEntry entry : recipes) {
+                if (entry.id().equals(current)) {
+                    variants.add(entry);
+                    break;
+                }
+            }
+        }
+        if (variants.isEmpty()) return null;
+
+        int initialIndex = 0;
+        for (int i = 0; i < variants.size(); i++) {
+            if (variants.get(i).id().equals(current)) {
+                initialIndex = i;
+                break;
+            }
+        }
+
+        RecipeCollection ingredients = buildIngredientCollection(variants.get(initialIndex));
+        if (ingredients == null) return null;
+
+        VariantState.setActiveVariants(variants, initialIndex, collection);
+        VariantState.setOverlayPosition(button.getX(), button.getY(), centerX, centerY, button.getWidth());
+        return ingredients;
     }
 
     /** Rebuilds {@code overlay} around {@code entry}'s ingredient grid; no-op when no grid can be built. */

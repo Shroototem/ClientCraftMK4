@@ -9,8 +9,10 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(RecipeBookPage.class)
 public interface RecipeBookPageAccessor {
 
+    //? if <26.4 {
     @Accessor("overlay")
     OverlayRecipeComponent getOverlay();
+    //?}
 
     @Accessor("totalPages")
     int getTotalPages();

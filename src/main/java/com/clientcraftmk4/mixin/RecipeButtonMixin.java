@@ -11,6 +11,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -28,8 +29,22 @@ public abstract class RecipeButtonMixin {
     @Shadow
     public abstract RecipeCollection getCollection();
 
+    // 26.4 turned RecipeButton into an AbstractButton that draws in extractContents.
+    //? if >=26.4 {
+    /*@Inject(method = "extractContents", at = @At("TAIL"))
+    private void clientcraft$renderCraftCount(GuiGraphicsExtractor context, CallbackInfo ci) {
+        clientcraft$drawOverlay(context);
+    }
+    *///?}
+    //? if <26.4 {
     @Inject(method = "extractWidgetRenderState", at = @At("TAIL"))
     private void clientcraft$renderCraftCount(GuiGraphicsExtractor context, int mouseX, int mouseY, float deltaTicks, CallbackInfo ci) {
+        clientcraft$drawOverlay(context);
+    }
+    //?}
+
+    @Unique
+    private void clientcraft$drawOverlay(GuiGraphicsExtractor context) {
         // One pipeline snapshot per button per frame: previously 3 volatile reads plus
         // 3 getCurrentRecipe() evaluations; now 1 read and 1 evaluation.
         ResolveResult snapshot = ResolvePipeline.current();

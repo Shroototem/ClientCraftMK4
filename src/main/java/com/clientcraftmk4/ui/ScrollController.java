@@ -1,6 +1,9 @@
 package com.clientcraftmk4.ui;
 
 import com.clientcraftmk4.core.GameContext;
+//? if >=26.4 {
+/*import com.clientcraftmk4.mixin.accessor.RecipeBookComponentAccessor;
+*///?}
 import com.clientcraftmk4.mixin.accessor.RecipeBookPageAccessor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.recipebook.OverlayRecipeComponent;
@@ -52,6 +55,15 @@ public final class ScrollController {
         return page;
     }
 
+    private static OverlayRecipeComponent overlayOf(RecipeBookPage page) {
+        //? if >=26.4 {
+        /*return ((RecipeBookComponentAccessor) ((RecipeBookPageAccessor) page).getParent()).getOverlay();
+        *///?}
+        //? if <26.4 {
+        return ((RecipeBookPageAccessor) page).getOverlay();
+        //?}
+    }
+
     private static boolean isMouseOverBook(double mouseX, double mouseY) {
         return mouseX >= bookLeft && mouseX < bookLeft + BOOK_WIDTH
                 && mouseY >= bookTop && mouseY < bookTop + BOOK_HEIGHT;
@@ -67,8 +79,7 @@ public final class ScrollController {
         if (page == null) return false;
         if (yoffset == 0) return false;
 
-        RecipeBookPageAccessor acc = (RecipeBookPageAccessor) page;
-        OverlayRecipeComponent overlay = acc.getOverlay();
+        OverlayRecipeComponent overlay = overlayOf(page);
 
         // Priority 1: overlay variant cycling
         if (overlay != null && overlay.isVisible() && VariantState.getActiveVariantCount() > 1) {

@@ -12,6 +12,7 @@
         "OverlayRecipeComponentMixin",
         "MouseHandlerMixin",
         "RecipeCollectionMixin",
+        "TabManagerMixin",
         "accessor.RecipeBookPageAccessor",
         "accessor.RecipeBookComponentAccessor",
         "accessor.RecipeCollectionAccessor"

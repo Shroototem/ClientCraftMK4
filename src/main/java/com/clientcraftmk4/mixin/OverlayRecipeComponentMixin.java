@@ -7,6 +7,7 @@ import com.clientcraftmk4.mixin.accessor.RecipeCollectionAccessor;
 import com.clientcraftmk4.pipeline.ResolvePipeline;
 import com.clientcraftmk4.pipeline.ResolveResult;
 import com.clientcraftmk4.ui.OverlayBuilder;
+import com.clientcraftmk4.ui.OverlayHost;
 import com.clientcraftmk4.ui.VariantState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -14,8 +15,16 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.recipebook.OverlayRecipeComponent;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
+import net.minecraft.client.gui.screens.recipebook.RecipeButton;
 import net.minecraft.client.input.MouseButtonEvent;
+//? if >=26.4 {
+/*import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
+*///?}
+//? if <26.4 {
 import net.minecraft.client.renderer.RenderPipelines;
+//?}
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
@@ -23,6 +32,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 import org.jspecify.annotations.Nullable;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -41,22 +51,74 @@ import java.util.List;
  * here for render; the logic lives in named classes.
  */
 @Mixin(OverlayRecipeComponent.class)
-public class OverlayRecipeComponentMixin {
+public class OverlayRecipeComponentMixin implements OverlayHost {
 
+    @Shadow
+    private RecipeCollection collection;
+
+    // 26.4 rebuilt the overlay as an AbstractContainerWidget: visibility and position
+    // live in AbstractWidget, and recipes are placed through the book's RecipePlacer.
+    //? if >=26.4 {
+    /*@Shadow
+    @Final
+    private List<?> recipeButtons;
+
+    @Shadow
+    private @Nullable RecipeButton opener;
+
+    @Shadow
+    @Final
+    private RecipeBookComponent.RecipePlacer recipePlacer;
+    *///?}
+
+    //? if <26.4 {
     @Shadow
     private boolean isVisible;
 
     @Shadow
-    private int x;
-
-    @Shadow
-    private int y;
-
-    @Shadow
     private @Nullable RecipeDisplayId lastRecipeClicked;
 
-    @Shadow
-    private RecipeCollection collection;
+    @Inject(method = "setVisible", at = @At("HEAD"))
+    private void clientcraft$onSetVisible(boolean visible, CallbackInfo ci) {
+        if (!visible) {
+            OverlayBuilder.clearActiveGrid();
+            VariantState.clear();
+        }
+    }
+    //?}
+
+    @Unique
+    private boolean clientcraft$visible() {
+        //? if >=26.4 {
+        /*return ((AbstractWidget) (Object) this).isVisible();
+        *///?}
+        //? if <26.4 {
+        return this.isVisible;
+        //?}
+    }
+
+    /** Forgets the last clicked overlay recipe so vanilla doesn't replay it (no such field on 26.4+). */
+    @Unique
+    private void clientcraft$clearLastClicked() {
+        //? if <26.4 {
+        clientcraft$clearLastClicked();
+        //?}
+    }
+
+    @Override
+    public void clientcraft$openCustom(@Nullable RecipeButton opener) {
+        //? if >=26.4 {
+        /*if (opener != null) this.opener = opener;
+        // No vanilla buttons: the grid UI is drawn and clicked by this mixin.
+        this.recipeButtons.clear();
+        int gridPixelSize = 3 * TILE_SIZE;
+        int w = gridPixelSize + 2 * BORDER + RESULT_PANEL_GAP + RESULT_PANEL_WIDTH;
+        int h = gridPixelSize + 2 * BORDER + COUNTER_HEIGHT;
+        AbstractWidget self = (AbstractWidget) (Object) this;
+        self.setRectangle(w + 2 * UI_MARGIN, h + 2 * UI_MARGIN, uiOriginX() - UI_MARGIN, uiOriginY() - UI_MARGIN);
+        self.setVisible(true);
+        *///?}
+    }
 
     @Unique
     private static final Identifier OVERLAY_RECIPE = Identifier.withDefaultNamespace("recipe_book/overlay_recipe");
@@ -68,6 +130,16 @@ public class OverlayRecipeComponentMixin {
     @Unique private static final int ARROW_BTN_COLOR = 0xFF6A6A6A;
     @Unique private static final int RESULT_PANEL_WIDTH = 28;
     @Unique private static final int RESULT_PANEL_GAP = 3;
+    @Unique private static final int UI_MARGIN = 5;
+    // Mouse button ids: 26.3 renumbered them (left 0→1, right 1→3).
+    //? if >=26.3 {
+    @Unique private static final int LEFT_BUTTON = 1;
+    @Unique private static final int RIGHT_BUTTON = 3;
+    //?}
+    //? if <26.3 {
+    /*@Unique private static final int LEFT_BUTTON = 0;
+    @Unique private static final int RIGHT_BUTTON = 1;
+    *///?}
 
     /**
      * Single-entry tooltip cache: grid/result stacks are stable object refs between
@@ -87,17 +159,9 @@ public class OverlayRecipeComponentMixin {
         return clientcraft$tipLines;
     }
 
-    @Inject(method = "setVisible", at = @At("HEAD"))
-    private void clientcraft$onSetVisible(boolean visible, CallbackInfo ci) {
-        if (!visible) {
-            OverlayBuilder.clearActiveGrid();
-            VariantState.clear();
-        }
-    }
-
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void clientcraft$onMouseClicked(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
-        if (!this.isVisible) return;
+        if (!clientcraft$visible()) return;
         OverlayBuilder.IngredientGrid grid = OverlayBuilder.getActiveGrid();
         if (grid == null) return;
 
@@ -112,9 +176,9 @@ public class OverlayRecipeComponentMixin {
 
         // Only clicks inside the UI area are ours; anything outside falls
         // through to vanilla, which closes the overlay.
-        if (mouseX < uiX - 5 || mouseX > uiX + overlayW + RESULT_PANEL_GAP + RESULT_PANEL_WIDTH + 5
-                || mouseY < uiY - 5 || mouseY > uiY + overlayH + 5) {
-            this.lastRecipeClicked = null;
+        if (mouseX < uiX - UI_MARGIN || mouseX > uiX + overlayW + RESULT_PANEL_GAP + RESULT_PANEL_WIDTH + UI_MARGIN
+                || mouseY < uiY - UI_MARGIN || mouseY > uiY + overlayH + UI_MARGIN) {
+            clientcraft$clearLastClicked();
             cir.setReturnValue(false);
             return;
         }
@@ -122,15 +186,10 @@ public class OverlayRecipeComponentMixin {
         // Every click starts by clearing the previous action. Otherwise a right-click
         // that consumes without acting (e.g. on the output panel) leaves the last
         // crafted recipe in this field, and RecipeBookPage replays it as a craft.
-        this.lastRecipeClicked = null;
+        clientcraft$clearLastClicked();
 
         // Right-click on an ingredient tile → navigate to that item's recipe
-        //? if >=26.3 {
-        if (event.button() == 3) {
-        //?}
-        //? if <26.3 {
-        /*if (event.button() == 1) {
-        *///?}
+        if (event.button() == RIGHT_BUTTON) {
             int col = (mouseX - (uiX + BORDER)) / TILE_SIZE;
             int row = (mouseY - (uiY + BORDER)) / TILE_SIZE;
             if (col >= 0 && col < 3 && row >= 0 && row < 3) {
@@ -145,20 +204,10 @@ public class OverlayRecipeComponentMixin {
             return;
         }
 
-        //? if >=26.3 {
-        if (event.button() != 1) {
-            this.lastRecipeClicked = null;
+        if (event.button() != LEFT_BUTTON) {
             cir.setReturnValue(true);
             return;
         }
-        //?}
-        //? if <26.3 {
-        /*if (event.button() != 0) {
-            this.lastRecipeClicked = null;
-            cir.setReturnValue(true);
-            return;
-        }
-        *///?}
 
         // Variant arrows (left/right)
         int counterY = uiY + gridPixelSize + 2 * BORDER;
@@ -180,7 +229,7 @@ public class OverlayRecipeComponentMixin {
             }
 
             if (handled) {
-                this.lastRecipeClicked = null;
+                clientcraft$clearLastClicked();
                 cir.setReturnValue(true);
                 return;
             }
@@ -199,10 +248,16 @@ public class OverlayRecipeComponentMixin {
             // also rejects a 3x3 recipe viewed from the 2x2 inventory, which would otherwise
             // be placed as its top-left 2x2 subset and could craft a different item.
             if (target != null && activeColl != null && OverlayBuilder.canCraft(target)) {
+                //? if >=26.4 {
+                /*// The book's placer is tryPlaceRecipe, whose inject runs the AutoCrafter.
+                this.recipePlacer.placeRecipe(activeColl, target.id(), event.hasShiftDown());
+                *///?}
+                //? if <26.4 {
                 // Setting these makes vanilla's subsequent tryPlaceRecipe fire —
                 // no extra AutoCrafter call here, that would double-craft (§14.4).
                 this.lastRecipeClicked = target.id();
                 this.collection = activeColl;
+                //?}
                 cir.setReturnValue(true);
                 return;
             }
@@ -210,7 +265,7 @@ public class OverlayRecipeComponentMixin {
 
         // Click inside the UI that isn't an action: consume it so the overlay
         // stays open instead of closing.
-        this.lastRecipeClicked = null;
+        clientcraft$clearLastClicked();
         cir.setReturnValue(true);
     }
 
@@ -268,15 +323,51 @@ public class OverlayRecipeComponentMixin {
 
         VariantState.setActiveVariants(variants, initialIndex, coll);
         OverlayBuilder.initOverlay((OverlayRecipeComponent) (Object) this, ingredientCollection);
-        this.lastRecipeClicked = null;
+        clientcraft$clearLastClicked();
     }
 
+    //? if >=26.4 {
+    /*@Inject(method = "extractWidgetRenderState", at = @At("HEAD"), cancellable = true)
+    private void clientcraft$renderIngredientGrid(GuiGraphicsExtractor context, CallbackInfo ci) {
+        if (clientcraft$renderGrid(context, context.mouseX(), context.mouseY())) ci.cancel();
+    }
+    *///?}
+    //? if <26.4 {
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
     private void clientcraft$renderIngredientGrid(GuiGraphicsExtractor context, int mouseX, int mouseY, float deltaTicks, CallbackInfo ci) {
-        if (!this.isVisible) return;
+        if (clientcraft$renderGrid(context, mouseX, mouseY)) ci.cancel();
+    }
+    //?}
+
+    @Unique
+    private void clientcraft$blitPanel(GuiGraphicsExtractor context, int x, int y, int w, int h) {
+        //? if >=26.4 {
+        /*context.blitSprite(GuiPipeline.TEXTURED, OVERLAY_RECIPE, x, y, w, h);
+        *///?}
+        //? if <26.4 {
+        context.blitSprite(RenderPipelines.GUI_TEXTURED, OVERLAY_RECIPE, x, y, w, h);
+        //?}
+    }
+
+    @Unique
+    private void clientcraft$itemTooltip(GuiGraphicsExtractor context, ItemStack stack, int mouseX, int mouseY) {
+        Minecraft mc = Minecraft.getInstance();
+        //? if >=26.4 {
+        /*context.setTooltipForNextFrame(mc.font, stack, mouseX, mouseY);
+        *///?}
+        //? if <26.4 {
+        context.setComponentTooltipForNextFrame(mc.font, clientcraft$tooltipFor(stack), mouseX, mouseY,
+                stack.get(DataComponents.TOOLTIP_STYLE));
+        //?}
+    }
+
+    /** Draws the ingredient-grid UI; false when the overlay isn't showing one (vanilla draws). */
+    @Unique
+    private boolean clientcraft$renderGrid(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+        if (!clientcraft$visible()) return false;
 
         OverlayBuilder.IngredientGrid grid = OverlayBuilder.getActiveGrid();
-        if (grid == null) return;
+        if (grid == null) return false;
 
         OverlayBuilder.refreshActiveGridForFrame();
 
@@ -290,11 +381,10 @@ public class OverlayRecipeComponentMixin {
         int uiY = uiOriginY();
 
         int panelWidth = RESULT_PANEL_WIDTH + RESULT_PANEL_GAP;
-        context.fill(uiX - 5, uiY - 5,
-                uiX + overlayW + panelWidth + 5, uiY + overlayH + 5, backdropColor);
+        context.fill(uiX - UI_MARGIN, uiY - UI_MARGIN,
+                uiX + overlayW + panelWidth + UI_MARGIN, uiY + overlayH + UI_MARGIN, backdropColor);
 
-        context.blitSprite(RenderPipelines.GUI_TEXTURED, OVERLAY_RECIPE,
-                uiX, uiY, overlayW, gridPixelSize + 2 * BORDER);
+        clientcraft$blitPanel(context, uiX, uiY, overlayW, gridPixelSize + 2 * BORDER);
 
         context.fill(uiX, uiY + gridPixelSize + 2 * BORDER,
                 uiX + overlayW, uiY + overlayH, 0xFF555555);
@@ -331,12 +421,7 @@ public class OverlayRecipeComponentMixin {
                     context.itemDecorations(Minecraft.getInstance().font, stack, ix, iy);
 
                     if (mouseX >= tileX && mouseX < tileX + TILE_SIZE && mouseY >= tileY && mouseY < tileY + TILE_SIZE) {
-                        Minecraft mc = Minecraft.getInstance();
-                        context.setComponentTooltipForNextFrame(
-                                mc.font,
-                                clientcraft$tooltipFor(stack),
-                                mouseX, mouseY,
-                                stack.get(DataComponents.TOOLTIP_STYLE));
+                        clientcraft$itemTooltip(context, stack, mouseX, mouseY);
                     }
                 }
 
@@ -371,8 +456,7 @@ public class OverlayRecipeComponentMixin {
             if (!result.isEmpty()) {
                 int panelY = uiY + (gridPixelSize + 2 * BORDER - RESULT_PANEL_WIDTH) / 2;
                 int panelX = uiX + overlayW + RESULT_PANEL_GAP;
-                context.blitSprite(RenderPipelines.GUI_TEXTURED, OVERLAY_RECIPE,
-                        panelX, panelY, RESULT_PANEL_WIDTH, RESULT_PANEL_WIDTH);
+                clientcraft$blitPanel(context, panelX, panelY, RESULT_PANEL_WIDTH, RESULT_PANEL_WIDTH);
                 context.fill(panelX + BORDER, panelY + BORDER,
                         panelX + RESULT_PANEL_WIDTH - BORDER, panelY + RESULT_PANEL_WIDTH - BORDER, 0xFF8B8B8B);
 
@@ -383,12 +467,7 @@ public class OverlayRecipeComponentMixin {
 
                 if (mouseX >= panelX && mouseX < panelX + RESULT_PANEL_WIDTH
                         && mouseY >= panelY && mouseY < panelY + RESULT_PANEL_WIDTH) {
-                    Minecraft mc = Minecraft.getInstance();
-                    context.setComponentTooltipForNextFrame(
-                            mc.font,
-                            clientcraft$tooltipFor(result),
-                            mouseX, mouseY,
-                            result.get(DataComponents.TOOLTIP_STYLE));
+                    clientcraft$itemTooltip(context, result, mouseX, mouseY);
                 }
             }
         }
@@ -418,6 +497,6 @@ public class OverlayRecipeComponentMixin {
             context.text(font, ">", rightArrowX, textY, 0xFFFFFFFF);
         }
 
-        ci.cancel();
+        return true;
     }
 }

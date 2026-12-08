@@ -2,53 +2,35 @@ package com.clientcraftmk4.mixin;
 
 import com.clientcraftmk4.ui.OverlayBuilder;
 import com.clientcraftmk4.ui.RecipeBookPageCycleAccessor;
-import com.clientcraftmk4.pipeline.ResolvePipeline;
-import com.clientcraftmk4.pipeline.ResolveResult;
-import com.clientcraftmk4.ui.VariantState;
 import net.minecraft.client.gui.screens.recipebook.OverlayRecipeComponent;
 import net.minecraft.client.gui.screens.recipebook.RecipeBookPage;
 import net.minecraft.client.gui.screens.recipebook.RecipeButton;
 import net.minecraft.client.gui.screens.recipebook.RecipeCollection;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
 import net.minecraft.world.item.crafting.display.RecipeDisplayId;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Right-click → ingredient-grid overlay + page cycling (plan §13.6, §5.4 A4).
- * Variants = craftable ∪ container-craftable entries of the clicked collection;
- * the initial index lands on the currently-viewed recipe.
+ * Page cycling for the scroll wheel (plan §5.4 A4) and, before 26.4, the
+ * right-click → ingredient-grid overlay (plan §13.6). 26.4 moved the overlay to
+ * {@code RecipeBookComponent}, where {@code RecipeBookComponentMixin} opens it.
  */
 @Mixin(RecipeBookPage.class)
 public class RecipeBookPageMixin implements RecipeBookPageCycleAccessor {
-
-    @Shadow
-    @Final
-    private List<RecipeButton> buttons;
-
-    @Shadow
-    @Final
-    private OverlayRecipeComponent overlay;
 
     @Shadow
     private int currentPage;
 
     @Shadow
     private int totalPages;
-
-    @Shadow
-    private RecipeDisplayId lastClickedRecipe;
-
-    @Shadow
-    private RecipeCollection lastClickedRecipeCollection;
 
     @Shadow
     private void updateButtonsForPage() {}
@@ -62,67 +44,42 @@ public class RecipeBookPageMixin implements RecipeBookPageCycleAccessor {
         }
     }
 
+    // Right mouse button id: 26.3 renumbered mouse buttons (left 0→1, right 1→3).
+    //? if >=26.3 {
+    @Unique private static final int RIGHT_BUTTON = 3;
+    //?}
+    //? if <26.3 {
+    /*@Unique private static final int RIGHT_BUTTON = 1;
+    *///?}
+
+    //? if <26.4 {
+    @Shadow
+    @Final
+    private List<RecipeButton> buttons;
+
+    @Shadow
+    @Final
+    private OverlayRecipeComponent overlay;
+
+    @Shadow
+    private RecipeDisplayId lastClickedRecipe;
+
+    @Shadow
+    private RecipeCollection lastClickedRecipeCollection;
+
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void clientcraft$onRightClick(MouseButtonEvent event, int left, int top, int width, int height, boolean bl, CallbackInfoReturnable<Boolean> cir) {
-        //? if >=26.3 {
-        if (event.button() != 3) return;
-        //?}
-        //? if <26.3 {
-        /*if (event.button() != 1) return;
-        *///?}
+        if (event.button() != RIGHT_BUTTON) return;
         if (overlay.isVisible()) return;
 
         for (RecipeButton button : buttons) {
-            // 26.4 made AbstractWidget.visible protected; isVisible() is the public accessor.
-            //? if >=26.4-snapshot-3 {
-            /*if (!button.isVisible()) continue;
-            *///?}
-            //? if <26.4-snapshot-3 {
             if (!button.visible) continue;
-            //?}
             if (!button.isMouseOver(event.x(), event.y())) continue;
 
-            RecipeCollection collection = button.getCollection();
-            // One pipeline snapshot per click (was a volatile read per entry below).
-            ResolveResult snapshot = ResolvePipeline.current();
-            if (!snapshot.isAutoCraft(collection)) return;
+            RecipeCollection ingredients = OverlayBuilder.prepareFromButton(button, left + width / 2, top + 13 + height / 2);
+            if (ingredients == null) return;
 
-            List<RecipeDisplayEntry> recipes = collection.getRecipes();
-            List<RecipeDisplayEntry> variants = new ArrayList<>(recipes.size());
-            for (RecipeDisplayEntry entry : recipes) {
-                if (collection.isCraftable(entry.id()) || snapshot.isContainerCraftable(entry.id())) {
-                    variants.add(entry);
-                }
-            }
-            if (variants.isEmpty()) {
-                for (RecipeDisplayEntry entry : collection.getRecipes()) {
-                    if (entry.id().equals(button.getCurrentRecipe())) {
-                        variants.add(entry);
-                        break;
-                    }
-                }
-            }
-            if (variants.isEmpty()) return;
-
-            int initialIndex = 0;
-            for (int i = 0; i < variants.size(); i++) {
-                if (variants.get(i).id().equals(button.getCurrentRecipe())) {
-                    initialIndex = i;
-                    break;
-                }
-            }
-
-            RecipeDisplayEntry target = variants.get(initialIndex);
-            RecipeCollection ingredientCollection = OverlayBuilder.buildIngredientCollection(target);
-            if (ingredientCollection == null) return;
-
-            VariantState.setActiveVariants(variants, initialIndex, collection);
-            VariantState.setOverlayPosition(
-                    button.getX(), button.getY(),
-                    left + width / 2, top + 13 + height / 2,
-                    button.getWidth());
-
-            OverlayBuilder.initOverlay(overlay, ingredientCollection);
+            OverlayBuilder.initOverlay(overlay, ingredients);
 
             // This return skips vanilla's reset, so the caller would otherwise re-place the last left-click.
             lastClickedRecipe = null;
@@ -131,4 +88,5 @@ public class RecipeBookPageMixin implements RecipeBookPageCycleAccessor {
             return;
         }
     }
+    //?}
 }
