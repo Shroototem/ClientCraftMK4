@@ -1,0 +1,25 @@
+license="MIT"
+
+[[mods]]
+modId="${mod_id}"
+version="${version}"
+displayName="ClientCraftMK4"
+authors="Shroototem"
+description='''A recipe-book-style UI that shows all craftable items recursively and auto-crafts them with one click. Faster and cleaner remake of ClientCraftMK4.'''
+
+[[mixins]]
+config="${mod_id}.mixins.json"
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="${neo_version_range}"
+    ordering="NONE"
+    side="CLIENT"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="CLIENT"

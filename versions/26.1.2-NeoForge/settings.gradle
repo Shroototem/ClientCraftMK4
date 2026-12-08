@@ -1,0 +1,14 @@
+// Standalone NeoForge build. It is NOT part of the Stonecutter (Fabric) build at the repo root:
+// Loom and ModDevGradle can't share one Gradle build. Run it from the repo root with
+//   ./gradlew -p versions/26.1.2-NeoForge build
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+rootProject.name = "clientcraftmk4-neoforge"
